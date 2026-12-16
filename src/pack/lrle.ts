@@ -8,14 +8,17 @@
  * colour palette (count u32 + BGRA entries), then each mip's run stream.
  *
  * Pixels are BGRA and stream in 4×4 blocks (blocks left→right, top→bottom;
- * inside a block, row by row). Ops used here (low bits of the op byte):
- *   …11   literal pixels: count, then BGRA × count
- *   …110  repeat one literal pixel: count, then BGRA
- *   …010  repeat palette colour: count, then 1-byte index
- *   …100  repeat palette colour: count, then 2-byte index
+ * inside a block, row by row). Every colour lives in the palette and the
+ * stream only refers to it, using the three ops Sims 4 Studio's textures use
+ * (counted over 62 real CC textures: nothing else ever appears):
+ *   …01   list of palette indexes: count, then one varint index per pixel
+ *   …010  repeat a palette colour: count, then a 1-byte index
+ *   …100  repeat a palette colour: count, then a 2-byte index
+ * The format also has "literal pixel" ops, but the game doesn't read them the
+ * way the community decoders do: using them made makeup show up in game as
+ * scattered little rectangles. So they're never written.
  * Counts are variable length: the first byte's spare bits, then 7 bits per
- * byte while the top bit is set. Proven by decoding with ripper/textures.ts's
- * decoder, which reads the game's own LRLE textures.
+ * byte while the top bit is set.
  */
 import type { Img } from '../ripper/textures';
 import { Writer } from './writer';
@@ -80,32 +83,33 @@ export function halve(img: Img): Img {
   return { width: w, height: h, rgba };
 }
 
+/** Variable-length palette index: 7 bits per byte, low bits first. */
+function varint(w: Writer, n: number): void {
+  do {
+    w.u8((n & 0x7f) | (n > 0x7f ? 0x80 : 0));
+    n >>>= 7;
+  } while (n);
+}
+
 function encodeMip(px: Uint32Array, palette: Map<number, number>): Uint8Array {
   const w = new Writer();
-  const lit: number[] = [];
+  const list: number[] = [];
   const flush = () => {
-    if (!lit.length) return;
-    op(w, 3, 2, lit.length);
-    for (const p of lit) w.u32(p);
-    lit.length = 0;
+    if (!list.length) return;
+    op(w, 1, 2, list.length);
+    for (const i of list) varint(w, i);
+    list.length = 0;
   };
   for (let i = 0; i < px.length; ) {
     let n = 1;
     while (i + n < px.length && px[i + n] === px[i]) n++;
-    if (n >= 3) {
+    const idx = palette.get(px[i])!;
+    if (n >= 2 && idx < 0x10000) {
       flush();
-      const idx = palette.get(px[i]);
-      if (idx !== undefined && idx < 256) {
-        op(w, 2, 3, n);
-        w.u8(idx);
-      } else if (idx !== undefined) {
-        op(w, 4, 3, n);
-        w.u16(idx);
-      } else {
-        op(w, 6, 3, n);
-        w.u32(px[i]);
-      }
-    } else for (let k = 0; k < n; k++) lit.push(px[i + k]);
+      op(w, idx < 0x100 ? 2 : 4, 3, n);
+      if (idx < 0x100) w.u8(idx);
+      else w.u16(idx);
+    } else for (let k = 0; k < n; k++) list.push(idx);
     i += n;
   }
   flush();
@@ -119,16 +123,10 @@ export function encodeLRLE(img: Img): Uint8Array {
   while (mips.at(-1)!.width > 4 && mips.at(-1)!.height > 4) mips.push(halve(mips.at(-1)!));
   const streams = mips.map(blockOrder);
 
-  // Palette: the colours of the longest runs (clear first), so runs cost 2–3 bytes.
-  const runs = new Map<number, number>();
-  for (const px of streams)
-    for (let i = 0; i < px.length; ) {
-      let n = 1;
-      while (i + n < px.length && px[i + n] === px[i]) n++;
-      if (n >= 3) runs.set(px[i], (runs.get(px[i]) ?? 0) + 1);
-      i += n;
-    }
-  const colours = [...runs].sort((a, b) => b[1] - a[1]).slice(0, 65535).map(([c]) => c);
+  // Palette: every colour used, most-used first so common ones get 1-byte indexes.
+  const uses = new Map<number, number>();
+  for (const px of streams) for (const c of px) uses.set(c, (uses.get(c) ?? 0) + 1);
+  const colours = [...uses].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   const palette = new Map(colours.map((c, i) => [c, i]));
 
   const data = streams.map((px) => encodeMip(px, palette));
