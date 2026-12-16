@@ -25,6 +25,34 @@ export type Slot = (typeof TEMPLATES.slots)[number];
 export const SLOTS: readonly Slot[] = TEMPLATES.slots;
 export const slotsFor = (layerId: string): Slot[] => SLOTS.filter((s) => s.layers.includes(layerId));
 
+/** EA's shine (specular) maps, linked by id from the base game, never copied. */
+const SHINE = 0xba856c78;
+export interface Finish {
+  id: string;
+  label: string;
+  /** Instance of an EA base-game shine map; null = matte (no link). */
+  shine: string | null;
+}
+/**
+ * Shine is a separate map linked from the CAS part, not part of the blend.
+ * Ids come from EA's own base-game parts (tools/lipShine.ts lists them), so
+ * they work without any packs. First entry = default.
+ */
+export const FINISHES: Record<string, Finish[]> = {
+  lipstick: [
+    { id: 'lowSheen', label: 'Low sheen (EA default)', shine: 'b637d262de225478' },
+    { id: 'matte', label: 'Matte (no shine)', shine: null },
+    { id: 'glossy', label: 'Glossy', shine: '7333de547398e80a' },
+    { id: 'lipGloss', label: 'Lip gloss (wet look)', shine: '99ac505971a77282' },
+  ],
+  eyeshadow: [
+    { id: 'matte', label: 'Matte (no shine)', shine: null },
+    { id: 'sheen', label: 'Subtle sheen', shine: '2dd0a0abe0f0aa60' },
+    { id: 'shimmer', label: 'Shimmer', shine: 'f9b6e71faefd551d' },
+  ],
+};
+export const finishesFor = (slot: Slot): Finish[] => FINISHES[slot.id] ?? [];
+
 export interface ExportItem {
   /** Shown nowhere in game, but names the part (creators see it in Sims 4 Studio). */
   name: string;
@@ -32,6 +60,8 @@ export interface ExportItem {
   /** Blend (CompositionMethod 0–4). */
   method: number;
   image: Img;
+  /** Shine finish (see FINISHES); ignored for slots without finishes. */
+  finish?: Finish;
   /** Swatch colour shown in CAS, ARGB. */
   colour: number;
   /** JPEG thumbnail with alpha chunk (optional; CAS shows a blank swatch without). */
@@ -89,8 +119,9 @@ function caspFor(item: ExportItem, creator: string, textureId: string): CaspFull
   const t = item.slot;
   const links = [{ type: 0, group: 0, instance: '0'.repeat(16) }, { type: LRLE_TYPE, group: CC_GROUP, instance: textureId }];
   let specularIndex = 0;
-  if (t.specular) {
-    links.push(t.specular);
+  const finish = item.finish ?? finishesFor(t)[0];
+  if (finish?.shine) {
+    links.push({ type: SHINE, group: 0, instance: finish.shine });
     specularIndex = 2;
   }
   const colourValue = colourTag(item.colour);

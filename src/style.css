@@ -349,3 +349,5 @@ dialog.exporter { width: min(600px, 94vw); }
 .exp-help { font-size: 13px; margin: 10px 0 0; }
 .exp-help summary { cursor: pointer; font-weight: 700; }
 .exp-help ol { margin: 6px 0; }
+.exp-item .fields > .row:first-child { flex-wrap: wrap; }
+.exp-item .fields > .row:first-child input[type='text'] { flex: 1 1 100%; }

@@ -60,8 +60,8 @@ export const BLEND_MODES: BlendMode[] = [
   },
   {
     method: 4,
-    name: 'Lipstick finish',
-    effect: 'Clean, high-contrast edges with no pixelation. Colours come out brighter and the surface looks less glossy.',
+    name: 'Lipstick',
+    effect: 'EA’s lipstick blend. Sheer in game, even fully painted: about as see-through as Soft makeup. Soft or low-opacity strokes come out sheerer still. Shine isn’t part of the blend: pick a finish when you export.',
     usedFor: 'Lipstick',
     exact: false,
   },
@@ -77,21 +77,16 @@ export const TUNING = {
   softKeep: 0.4,
   /** 2: alpha curve exponent (>1 = see-through areas fade out more, so gradients melt). */
   softFade: 1.35,
-  /** 4: alpha edge sharpening window (smoothstep lo..hi). */
-  lipEdgeLo: 0.08,
-  lipEdgeHi: 0.6,
-  /** 4: brightness lift (gamma < 1 brightens mid-tones = "blown out"). */
-  lipLift: 0.82,
+  /** 4: lipstick coverage in game is sheer: about as see-through as blend 2, or more. */
+  lipFade: 1.35,
+  /** 4: most coverage even fully painted paint reaches (1 = solid). */
+  lipCover: 0.6,
 };
 
 // ---- TypeScript version -------------------------------------------------------
 const softLightD = (b: number) => (b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b));
 const softLight = (b: number, s: number) => (s <= 0.5 ? b - (1 - 2 * s) * b * (1 - b) : b + (2 * s - 1) * (softLightD(b) - b));
 const mix = (x: number, y: number, t: number) => x + (y - x) * t;
-const smoothstep = (lo: number, hi: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
-  return t * t * (3 - 2 * t);
-};
 
 /** Composite one channel. Returns the new skin value. */
 export function blendChannel(m: CompositionMethod, b: number, s: number, a: number): number {
@@ -106,7 +101,9 @@ export function blendChannel(m: CompositionMethod, b: number, s: number, a: numb
     case 3:
       return mix(b, b * s, a); // multiply: white = no change, dark = shading
     case 4:
-      return mix(b, Math.pow(s, T.lipLift), smoothstep(T.lipEdgeLo, T.lipEdgeHi, a));
+      // In game this follows the paint's alpha but comes out sheer even when
+      // fully painted (checked in game: as see-through as blend 2 or more).
+      return mix(b, s, T.lipCover * Math.pow(a, T.lipFade));
   }
 }
 
@@ -124,6 +121,6 @@ vec3 blendLayer(vec3 b, vec4 p, float opacity, float method) {
   if (method < 1.5) return mix(b, mix(s, b * s, ${f(TUNING.tattooSink)}), a);
   if (method < 2.5) return mix(b, mix(softLight(b, s), s, ${f(TUNING.softKeep)}), pow(a, ${f(TUNING.softFade)}));
   if (method < 3.5) return mix(b, b * s, a);
-  return mix(b, pow(s, vec3(${f(TUNING.lipLift)})), smoothstep(${f(TUNING.lipEdgeLo)}, ${f(TUNING.lipEdgeHi)}, a));
+  return mix(b, s, ${f(TUNING.lipCover)} * pow(a, ${f(TUNING.lipFade)}));
 }
 `;

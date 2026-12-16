@@ -7,7 +7,7 @@
 import { blendMode } from './blendModes';
 import { exportAll, hasPaint } from './export';
 import type { Layer, LayerStack } from './layers';
-import { buildPackage, slotsFor, swatchColour, type ExportItem, type Slot } from './pack/makeup';
+import { buildPackage, finishesFor, slotsFor, swatchColour, type ExportItem, type Finish, type Slot } from './pack/makeup';
 import { encodeThumbnail, THUMB_H, THUMB_W } from './pack/thumbnail';
 import type { HeadScene } from './scene';
 
@@ -21,6 +21,8 @@ interface Row {
   on: boolean;
   name: string;
   slot: Slot;
+  /** Shine finish, for slots that have them (lipstick, eyeshadow). */
+  finish?: Finish;
   thumb: ImageData;
 }
 
@@ -92,7 +94,20 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
           const sel = document.createElement('select');
           sel.title = 'Which Create-a-Sim slot it goes in';
           for (const s of slots) sel.append(new Option(s.label, s.id, false, s.id === r.slot.id));
-          sel.onchange = () => (r.slot = slots.find((s) => s.id === sel.value)!);
+          sel.onchange = () => {
+            r.slot = slots.find((s) => s.id === sel.value)!;
+            r.finish = finishesFor(r.slot)[0];
+            render();
+          };
+          row1.append(sel);
+        }
+        const finishes = finishesFor(r.slot);
+        if (finishes.length) {
+          // Shine is a separate map linked from the CAS part, so it's an export choice.
+          const sel = document.createElement('select');
+          sel.title = 'Shine only: a separate map from the blend. The web preview shows colour, not shine.';
+          for (const f of finishes) sel.append(new Option(`Shine: ${f.label}`, f.id, false, f.id === r.finish?.id));
+          sel.onchange = () => (r.finish = finishes.find((f) => f.id === sel.value));
           row1.append(sel);
         }
         const colour = swatchColour(layerImage(r.layer));
@@ -101,7 +116,8 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
         info.className = 'row';
         info.innerHTML = '<span class="sw"></span><small></small>';
         (info.firstElementChild as HTMLElement).style.background = hex;
-        info.lastElementChild!.textContent = `${r.layer.name} layer · blend: ${blendMode(r.layer.method).name}${slots.length === 1 ? ` · CAS: ${r.slot.label}` : ''}`;
+        const sheer = r.layer.opacity < 1 ? ` · opacity ${Math.round(r.layer.opacity * 100)}%` : '';
+        info.lastElementChild!.textContent = `${r.layer.name} layer · blend: ${blendMode(r.layer.method).name}${sheer}${slots.length === 1 ? ` · CAS: ${r.slot.label}` : ''}`;
         fields.append(row1, info);
         li.append(tick, img, fields);
         return li;
@@ -109,8 +125,10 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
     );
   }
 
+  /** The layer's pixels with its Opacity slider baked into alpha, as the preview shows it. */
   function layerImage(layer: Layer) {
     const d = layer.ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
+    if (layer.opacity < 1) for (let i = 3; i < d.data.length; i += 4) d.data[i] = Math.round(d.data[i] * layer.opacity);
     return { width: d.width, height: d.height, rgba: d.data };
   }
 
@@ -119,7 +137,10 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
     rows = stack.layers
       .filter(hasPaint)
       .reverse() // top of the stack first, like the layer list
-      .map((layer) => ({ layer, on: true, name: layer.name, slot: slotsFor(layer.id)[0], thumb: renderThumb(layer) }));
+      .map((layer) => {
+        const slot = slotsFor(layer.id)[0];
+        return { layer, on: true, name: layer.name, slot, finish: finishesFor(slot)[0], thumb: renderThumb(layer) };
+      });
     render();
     dialog.showModal();
   };
@@ -138,6 +159,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
           name: r.name.trim() || r.layer.name,
           slot: r.slot,
           method: r.layer.method,
+          finish: r.finish,
           image,
           colour: swatchColour(image),
           thumbnail: await encodeThumbnail(r.thumb),
