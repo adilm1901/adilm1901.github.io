@@ -1,0 +1,270 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import type { LayerStack } from './layers';
+
+/**
+ * Renderer, camera, controls and the paintable head.
+ *
+ * Controls: LEFT button is reserved for painting, so orbit is on RIGHT,
+ * pan on MIDDLE, zoom on the wheel.
+ */
+export class HeadScene {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly controls: OrbitControls;
+  readonly material: THREE.Material;
+  /** Wrapper that centres/scales whatever model is loaded. Raycast against this. */
+  readonly head = new THREE.Group();
+
+  private readonly container: HTMLElement;
+  private readonly stack: LayerStack;
+
+  constructor(container: HTMLElement, material: THREE.Material, stack: LayerStack) {
+    this.container = container;
+    this.material = material;
+    this.stack = stack;
+    // alpha: the CSS backdrop (soft blue-green gradient) shows through behind the head.
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    container.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+    this.camera.position.set(0, 0.1, 4.2);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.enableDamping = true;
+
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8fb8b4', 1.7));
+    const key = new THREE.DirectionalLight('#ffffff', 1.4);
+    key.position.set(1, 1.5, 3);
+    this.camera.add(key); // light follows the camera so the painted side is always lit
+    this.scene.add(this.camera);
+
+    this.scene.add(this.head);
+    this.setPlaceholder();
+
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.resize();
+  }
+
+  private resize(): void {
+    const { clientWidth: w, clientHeight: h } = this.container;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / Math.max(h, 1);
+    // In tall, narrow viewports zoom out so the whole head still fits side to side.
+    this.camera.zoom = Math.min(1, this.camera.aspect / 0.75);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Camera shortcuts, like Facecard's FACE / EYES / LIPS buttons. Painting
+   * small details is much easier zoomed in, and one click beats fiddly
+   * orbit + zoom. Positions assume the head is normalised by setModel
+   * (height 2.2, face towards +z); retune once the real Sims head is loaded.
+   */
+  private flight: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  static readonly VIEWS = {
+    face: { pos: [0, 0.05, 4.2], target: [0, 0, 0] },
+    eyes: { pos: [0, 0.28, 2.3], target: [0, 0.28, 0.4] },
+    lips: { pos: [0, -0.42, 2.3], target: [0, -0.42, 0.4] },
+  } as const;
+
+  focus(view: keyof typeof HeadScene.VIEWS): void {
+    const v = HeadScene.VIEWS[view];
+    this.flight = { pos: new THREE.Vector3(...v.pos), target: new THREE.Vector3(...v.target) };
+  }
+
+  /**
+   * Render one off-screen frame from a camera preset (for CAS thumbnails):
+   * transparent background, `width`×`height` RGBA, top row first. The live
+   * camera is put back afterwards.
+   */
+  snapshot(width: number, height: number, view: keyof typeof HeadScene.VIEWS): ImageData {
+    const target = new THREE.WebGLRenderTarget(width, height, { samples: 4 });
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    const saved = { pos: this.camera.position.clone(), target: this.controls.target.clone(), aspect: this.camera.aspect, zoom: this.camera.zoom };
+    const v = HeadScene.VIEWS[view];
+    this.camera.position.set(v.pos[0], v.pos[1], v.pos[2]);
+    this.camera.lookAt(v.target[0], v.target[1], v.target[2]);
+    this.camera.aspect = width / height;
+    this.camera.zoom = 1;
+    this.camera.updateProjectionMatrix();
+    const clear = this.renderer.getClearAlpha();
+    this.renderer.setClearAlpha(0);
+    this.renderer.setRenderTarget(target);
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+    const px = new Uint8Array(width * height * 4);
+    this.renderer.readRenderTargetPixels(target, 0, 0, width, height, px);
+    this.renderer.setRenderTarget(null);
+    this.renderer.setClearAlpha(clear);
+    target.dispose();
+    this.camera.position.copy(saved.pos);
+    this.controls.target.copy(saved.target);
+    this.camera.aspect = saved.aspect;
+    this.camera.zoom = saved.zoom;
+    this.camera.updateProjectionMatrix();
+    // WebGL rows run bottom-up.
+    const out = new ImageData(width, height);
+    for (let y = 0; y < height; y++) out.data.set(px.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
+    return out;
+  }
+
+  render(): void {
+    if (this.flight) {
+      // Ease towards the preset each frame; stop once we're basically there.
+      this.camera.position.lerp(this.flight.pos, 0.15);
+      this.controls.target.lerp(this.flight.target, 0.15);
+      if (this.camera.position.distanceTo(this.flight.pos) < 0.005) this.flight = null;
+    }
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Stand-in head until the S4S export exists: a squashed UV sphere.
+   * Rotated so its UV seam sits at the back and the face is centred at u = 0.5.
+   */
+  /** True while showing the built-in placeholder (its UVs aren't the Sims 4 layout). */
+  isPlaceholder = true;
+
+  setPlaceholder(): void {
+    const geo = new THREE.SphereGeometry(1, 128, 96);
+    geo.rotateY(-Math.PI / 2);
+    geo.scale(0.8, 1.05, 0.9);
+    // SphereGeometry follows the classic convention (v = 0 at the bottom row), i.e. flipY = true.
+    this.setModel(new THREE.Mesh(geo), true);
+    this.isPlaceholder = true;
+  }
+
+  /** Meshes of the loaded model, for the "Sim parts" list (show/hide, pick the head). */
+  parts: ModelPart[] = [];
+  /** The part the camera frames and the head is normalised to (null = whole model). */
+  focusPart: ModelPart | null = null;
+  private root: THREE.Object3D | null = null;
+  private flipped = false;
+
+  /**
+   * WHY flipY matters: OBJ and Collada UVs put v = 0 at the bottom of the
+   * image, glTF puts it at the top. The texture's flipY must match the
+   * format, and the painter reads it to turn a hit UV into a canvas pixel.
+   */
+  setModel(root: THREE.Object3D, flipY: boolean): void {
+    this.head.clear();
+    this.parts = [];
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        o.material = this.material;
+        o.frustumCulled = false; // skinned SimRipper meshes can have stale bounds
+        const name = o.name || o.parent?.name || `Part ${this.parts.length + 1}`;
+        this.parts.push({ name, object: o });
+      }
+    });
+    this.root = root;
+    this.flipped = false;
+    this.head.add(root);
+    if (this.stack.flipY !== flipY) this.stack.flipY = flipY;
+    this.focusPart = guessHead(this.parts);
+    this.normalise();
+  }
+
+  /** Frame a different part (e.g. when the head guess was wrong). */
+  setFocus(part: ModelPart | null): void {
+    this.focusPart = part;
+    this.normalise();
+  }
+
+  /** Turn the model 180° (for exports that face away from the camera). */
+  flip(): void {
+    this.flipped = !this.flipped;
+    this.normalise();
+  }
+
+  get isFlipped(): boolean {
+    return this.flipped;
+  }
+
+  /** Re-apply saved part visibility / head choice / turn (used for the starting head). */
+  applySettings(s: { hidden: string[]; focus: string | null; flipped: boolean }): void {
+    for (const p of this.parts) p.object.visible = !s.hidden.includes(p.name);
+    if (s.focus) this.focusPart = this.parts.find((p) => p.name === s.focus) ?? this.focusPart;
+    this.flipped = s.flipped;
+    this.normalise();
+  }
+
+  /**
+   * Scale and centre the model so the *head* is 2.2 units tall at the origin,
+   * whatever else (body, hair) came with it. WHY: the camera presets, brush
+   * ring and mirror all assume that space. Centring x on the head also puts a
+   * symmetric face's mirror plane at world x = 0.
+   */
+  private normalise(): void {
+    if (!this.root) return;
+    this.root.rotation.y = this.flipped ? Math.PI : 0;
+    this.head.position.set(0, 0, 0);
+    this.head.scale.setScalar(1);
+    this.head.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.focusPart?.object ?? this.root);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const s = 2.2 / Math.max(size.y, size.x, 1e-6);
+    this.head.scale.setScalar(s);
+    this.head.position.copy(center).multiplyScalar(-s);
+    this.head.updateMatrixWorld(true);
+    this.focus('face');
+  }
+
+  /**
+   * Load a model, optionally together with its texture. SimRipper writes a
+   * mesh plus a composited skin PNG; picking both at once loads the PNG as the
+   * base under the makeup, so you paint on your Sim's actual skin.
+   */
+  async loadFiles(files: File[]): Promise<void> {
+    const model = files.find((f) => /\.(obj|dae|glb|gltf)$/i.test(f.name));
+    const image = files.find((f) => f.type.startsWith('image/'));
+    if (!model && !image) throw new Error('Pick a .obj, .dae, .glb or .gltf file (and optionally its skin texture).');
+    if (model) {
+      const name = model.name.toLowerCase();
+      if (name.endsWith('.glb') || name.endsWith('.gltf')) {
+        const gltf = await new GLTFLoader().parseAsync(await model.arrayBuffer(), '');
+        this.setModel(gltf.scene, false);
+      } else if (name.endsWith('.dae')) {
+        // The .dae references texture files we can't reach from a single File, so
+        // stop the loader requesting them (we replace the materials anyway).
+        const manager = new THREE.LoadingManager();
+        manager.setURLModifier(() => BLANK_PNG);
+        const collada = new ColladaLoader(manager).parse(await model.text(), '');
+        if (!collada) throw new Error('Could not read that .dae file.');
+        this.setModel(collada.scene, true);
+      } else {
+        this.setModel(new OBJLoader().parse(await model.text()), true);
+      }
+      this.isPlaceholder = false;
+    }
+    if (image) this.stack.setBase(await createImageBitmap(image));
+  }
+}
+
+export interface ModelPart {
+  name: string;
+  object: THREE.Object3D;
+}
+
+const BLANK_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+/**
+ * Pick the head out of a multi-part export by name ("head"/"face"). SimRipper
+ * can save head, hair, body and accessories as separate parts; if names don't
+ * say, fall back to the whole model and let the user choose in the parts list.
+ */
+function guessHead(parts: ModelPart[]): ModelPart | null {
+  if (parts.length <= 1) return null;
+  return parts.find((p) => /head|face/i.test(p.name)) ?? null;
+}

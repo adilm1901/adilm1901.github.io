@@ -1,0 +1,628 @@
+import './style.css';
+import { beautyMark, blendDab, DirtyRect, scatter, stamp } from './brush';
+import { BLEND_MODES, blendMode, type CompositionMethod } from './blendModes';
+import { LAYER_DEFS, TEX_H, TEX_W, type Tool } from './config';
+import { clearStartingHead, fromStored, loadLocalBaseHead, loadStartingHead, saveStartingHead, toStored } from './modelStore';
+import { History } from './history';
+import { ICONS, type IconName } from './icons';
+import { LayerStack, type Layer } from './layers';
+import { Painter } from './painter';
+import { loadRecent, PALETTES, pushRecent } from './palettes';
+import { HeadScene } from './scene';
+import { createSkinMaterial } from './skinMaterial';
+import { renderReport, setupRipper } from './ripperUI';
+import { setupExport } from './exportUI';
+import { buildSkin, type RipReport } from './ripper/rip';
+import { shiftValue } from './ripper/skin';
+import { SkintonePanel, type SkintonePick } from './skintonePanel';
+import type { SkinKit } from './ripperUI';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const $$ = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
+
+/** Fill every `<span data-icon="name">` with its SVG. */
+function hydrateIcons(root: ParentNode = document): void {
+  root.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => (el.innerHTML = ICONS[el.dataset.icon as IconName] ?? ''));
+}
+const icon = (name: IconName, cls = '') => `<span class="${cls}" data-icon="${name}">${ICONS[name]}</span>`;
+
+const stack = new LayerStack();
+const history = new History();
+const skin = createSkinMaterial(stack);
+const view = new HeadScene($('viewport'), skin.material, stack);
+const painter = new Painter(view, stack, history);
+const canvas = view.renderer.domElement;
+hydrateIcons();
+
+// Exposed for debugging in the console (e.g. inspecting a layer canvas).
+Object.assign(window, { app: { stack, history, view, painter } });
+
+/** Rail order and the short, friendly labels shown under each icon. */
+const RAIL: { id: string; label: string }[] = [
+  { id: 'lipstick', label: 'Lips' },
+  { id: 'eyeshadow', label: 'Shadow' },
+  { id: 'eyeliner', label: 'Liner' },
+  { id: 'blush', label: 'Blush' },
+  { id: 'facepaint', label: 'Paint' },
+  { id: 'freckles', label: 'Freckles' },
+  { id: 'moles', label: 'Marks' },
+  { id: 'skindetail', label: 'Details' },
+];
+
+/** Each layer remembers its own colour, so switching layers doesn't paint lipstick-red freckles. */
+const layerColor: Record<string, string> = {
+  freckles: '#8a5236',
+  moles: '#4a2a1c',
+  skindetail: '#a0705a',
+  facepaint: '#3a86ff',
+  blush: '#e07a8a',
+  eyeshadow: '#8a5a8c',
+  eyeliner: '#1a1414',
+  lipstick: '#b0303c',
+};
+
+// ---- Sliders: value bubbles + gradient fill ----------------------------------
+const fmt: Record<string, (v: number) => string> = {
+  size: (v) => `${Math.round(v)}`,
+  flow: (v) => `${Math.round(v * 100)}%`,
+  softness: (v) => `${Math.round(v * 100)}%`,
+  density: (v) => `${Math.round(v)}`,
+  dotSize: (v) => v.toFixed(1),
+  variation: (v) => `${Math.round(v * 100)}%`,
+  layerOpacity: (v) => `${Math.round(v * 100)}%`,
+  diffuse: (v) => `${Math.round(v * 100)}%`,
+  smoothing: (v) => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`),
+};
+/** WebKit can't style the "filled" part of a range natively, so we feed the fill % in as a CSS variable. */
+function paintSlider(el: HTMLInputElement): void {
+  const p = ((+el.value - +el.min) / (+el.max - +el.min)) * 100;
+  el.style.setProperty('--p', `${p}%`);
+  const out = document.getElementById(`${el.id}Out`);
+  if (out) out.textContent = fmt[el.id]?.(+el.value) ?? el.value;
+}
+function setSlider(id: string, value: number): void {
+  const el = $<HTMLInputElement>(id);
+  el.value = String(value);
+  paintSlider(el);
+}
+
+// ---- Tools ------------------------------------------------------------------
+/**
+ * Size and mirror are remembered per tool. WHY: a good freckle spray area and
+ * a good beauty-mark size differ by ~10x, and moles are rarely symmetric, so
+ * sharing one setting would mean re-adjusting on every tool switch.
+ */
+const toolPrefs: Record<Tool, { size: number; mirror: boolean }> = {
+  brush: { size: 18, mirror: true },
+  freckles: { size: 30, mirror: true },
+  mark: { size: 6, mirror: false },
+  blend: { size: 26, mirror: true },
+};
+
+function setTool(tool: Tool): void {
+  toolPrefs[painter.brush.tool] = { size: painter.brush.size, mirror: painter.mirror };
+  painter.brush.tool = tool;
+  painter.brush.size = toolPrefs[tool].size;
+  setSlider('size', painter.brush.size);
+  setMirror(toolPrefs[tool].mirror);
+  $$<HTMLButtonElement>('#tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
+  // Only show the settings the current tool actually uses.
+  $$<HTMLElement>('[data-for]').forEach((el) => (el.style.display = el.dataset.for!.split(' ').includes(tool) ? '' : 'none'));
+  drawBrushPreview();
+}
+$$<HTMLButtonElement>('#tools button').forEach((b) => (b.onclick = () => setTool(b.dataset.tool as Tool)));
+
+function setMirror(on: boolean): void {
+  painter.mirror = on;
+  $('mirror').classList.toggle('on', on);
+}
+function setErase(on: boolean): void {
+  painter.brush.erase = on;
+  $('erase').classList.toggle('on', on);
+  $('cursor').classList.toggle('erase', on);
+  drawBrushPreview();
+}
+$('mirror').onclick = () => setMirror(!painter.mirror);
+$('erase').onclick = () => setErase(!painter.brush.erase);
+
+// ---- Category rail + active layer card ----------------------------------------
+function railButton(layer: Layer, label: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = 'cat';
+  b.dataset.layer = layer.id;
+  b.title = layer.name;
+  b.innerHTML = `${icon(layer.id as IconName, 'blob')}<span>${label}</span><i class="dot"></i>`;
+  b.onclick = () => selectLayer(layer);
+  return b;
+}
+for (const { id, label } of RAIL) {
+  const layer = stack.get(id);
+  $(layer.group === 'makeup' ? 'rail-makeup' : 'rail-details').append(railButton(layer, label));
+}
+
+function refreshRail(): void {
+  $$<HTMLButtonElement>('.cat').forEach((b) => {
+    const layer = stack.get(b.dataset.layer!);
+    b.classList.toggle('active', layer === painter.activeLayer);
+    b.classList.toggle('hidden-layer', !layer.visible);
+    b.querySelector<HTMLElement>('.dot')!.style.background = layerColor[layer.id];
+  });
+}
+
+/** Cheap "does this layer have any paint?" check for the rail's paint-pot dots. */
+function refreshPaintDot(layer: Layer): void {
+  const d = layer.ctx.getImageData(0, 0, TEX_W, TEX_H).data;
+  let painted = false;
+  for (let i = 3; i < d.length; i += 64) if (d[i]) { painted = true; break; }
+  document.querySelector(`.cat[data-layer="${layer.id}"]`)?.classList.toggle('has-paint', painted);
+}
+
+function refreshLayerCard(): void {
+  const layer = painter.activeLayer;
+  $('layerIcon').innerHTML = ICONS[layer.id as IconName];
+  $('layerName').textContent = layer.name;
+  $('layerGroup').textContent = layer.group === 'makeup' ? 'Makeup' : 'Skin detail';
+  $('layerVis').innerHTML = ICONS[layer.visible ? 'eye' : 'eyeOff'];
+  setSlider('layerOpacity', layer.opacity);
+  renderBlendPicker();
+}
+
+/**
+ * "In-game blend" picker: the CAS CompositionMethod this layer exports with,
+ * named by its in-game effect. Defaults to what EA uses for that category.
+ */
+function renderBlendPicker(): void {
+  const layer = painter.activeLayer;
+  const mode = blendMode(layer.method);
+  const recommended = LAYER_DEFS.find((d) => d.id === layer.id)!.method;
+  $('blendName').textContent = mode.name;
+  $('blendMethod').textContent = `m${mode.method}`;
+  $('blendEffect').textContent = mode.effect;
+  $('blendOptions').replaceChildren(
+    ...BLEND_MODES.map((m) => {
+      const b = document.createElement('button');
+      b.className = 'bp-opt';
+      b.classList.toggle('on', m.method === layer.method);
+      const tags = [
+        m.method === recommended ? '<span class="tag-rec">Recommended</span>' : '',
+        m.exact ? '<span class="tag-exact">Exact</span>' : '<span class="tag-emu" title="Preview is an approximation of the game">Approx.</span>',
+      ].join('');
+      b.innerHTML = `<span class="bp-tags">${tags}</span><b>${m.name}</b> <span class="method">m${m.method}</span><small>${m.usedFor}</small>`;
+      b.onclick = () => {
+        layer.method = m.method as CompositionMethod;
+        renderBlendPicker();
+      };
+      return b;
+    }),
+  );
+}
+
+function selectLayer(layer: Layer): void {
+  layerColor[painter.activeLayer.id] = painter.brush.color;
+  painter.activeLayer = layer;
+  setTool(layer.tool);
+  setColor(layerColor[layer.id] ?? painter.brush.color, false);
+  refreshRail();
+  refreshLayerCard();
+}
+
+$('layerVis').onclick = () => {
+  painter.activeLayer.visible = !painter.activeLayer.visible;
+  refreshLayerCard();
+  refreshRail();
+};
+$<HTMLInputElement>('layerOpacity').addEventListener('input', (e) => {
+  painter.activeLayer.opacity = +(e.target as HTMLInputElement).value;
+});
+// ---- Colour: palette tabs, swatches, custom picker -----------------------------
+let paletteId = 'classic';
+
+function renderPalette(): void {
+  const tabs = [...PALETTES.map((p) => ({ id: p.id, name: p.name })), { id: 'recent', name: 'Recent' }];
+  $('paletteTabs').replaceChildren(
+    ...tabs.map((t) => {
+      const b = Object.assign(document.createElement('button'), { textContent: t.name });
+      b.classList.toggle('on', t.id === paletteId);
+      b.setAttribute('role', 'tab');
+      b.onclick = () => {
+        paletteId = t.id;
+        renderPalette();
+      };
+      return b;
+    }),
+  );
+  const colors = paletteId === 'recent' ? loadRecent() : PALETTES.find((p) => p.id === paletteId)!.colors;
+  const grid = $('swatchGrid');
+  if (!colors.length) {
+    grid.replaceChildren(Object.assign(document.createElement('span'), { className: 'empty', textContent: 'Colours you paint with show up here.' }));
+    return;
+  }
+  grid.replaceChildren(
+    ...colors.map((hex) => {
+      const b = document.createElement('button');
+      b.className = 'sw';
+      b.style.background = hex;
+      b.title = hex.toUpperCase();
+      b.dataset.hex = hex.toLowerCase();
+      b.classList.toggle('on', hex.toLowerCase() === painter.brush.color.toLowerCase());
+      b.onclick = () => setColor(hex);
+      return b;
+    }),
+  );
+}
+
+function setColor(hex: string, remember = true): void {
+  painter.brush.color = hex;
+  $<HTMLInputElement>('color').value = hex;
+  $('colorHex').textContent = hex.toUpperCase();
+  $$<HTMLButtonElement>('.sw').forEach((b) => b.classList.toggle('on', b.dataset.hex === hex.toLowerCase()));
+  if (remember) layerColor[painter.activeLayer.id] = hex;
+  refreshRail();
+  drawBrushPreview();
+}
+$<HTMLInputElement>('color').addEventListener('input', (e) => setColor((e.target as HTMLInputElement).value));
+
+// "Recent" fills from colours actually used in a stroke, not every swatch you hover over.
+canvas.addEventListener('pointerup', () => {
+  if (painter.brush.erase) return;
+  pushRecent(painter.brush.color);
+  if (paletteId === 'recent') renderPalette();
+});
+
+// ---- Brush sliders + live preview ----------------------------------------------
+const bindSlider = (id: string, apply: (v: number) => void) => {
+  const el = $<HTMLInputElement>(id);
+  const run = () => {
+    paintSlider(el);
+    apply(+el.value);
+    drawBrushPreview();
+  };
+  el.addEventListener('input', run);
+  run();
+};
+bindSlider('size', (v) => (painter.brush.size = v));
+bindSlider('flow', (v) => (painter.brush.flow = v));
+// "Softness" is friendlier than "hardness" (and it's what Facecard calls it): softness = 1 - hardness.
+bindSlider('softness', (v) => (painter.brush.hardness = 1 - v));
+bindSlider('density', (v) => (painter.brush.density = v));
+bindSlider('dotSize', (v) => (painter.brush.dotSize = v));
+bindSlider('variation', (v) => (painter.brush.variation = v));
+bindSlider('diffuse', (v) => (painter.brush.diffuse = v));
+bindSlider('smoothing', (v) => (painter.smoothing = v));
+paintSlider($<HTMLInputElement>('layerOpacity'));
+
+/**
+ * A little test squiggle drawn with the *real* brush code, so size, strength,
+ * softness and the freckle settings are visible before you touch the face.
+ */
+function drawBrushPreview(): void {
+  const c = $<HTMLCanvasElement>('brushPreview');
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth || 232;
+  const h = 64;
+  if (c.width !== Math.round(w * dpr)) {
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+  }
+  const ctx = c.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const b = { ...painter.brush, erase: false, color: painter.brush.erase ? '#9fb7bf' : painter.brush.color };
+  const r = Math.min(b.size, 22);
+  const rect = new DirtyRect();
+  if (b.tool === 'mark') {
+    beautyMark(ctx, w / 2, h / 2, Math.min(b.size, 18), b, rect);
+    return;
+  }
+  if (b.tool === 'blend') {
+    // Hard-edged two-colour stripes, then a blend stroke across the middle, so
+    // the preview shows a before (edges) and after (centre) of blending.
+    ctx.fillStyle = painter.brush.color;
+    ctx.fillRect(8, h / 2 - 14, w - 16, 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(8, h / 2 - 2, w - 16, 12);
+    for (let x = w * 0.3; x <= w * 0.7; x += Math.max(1, r * 0.25)) {
+      blendDab(ctx, x, h / 2, r, { ...b, flow: Math.max(b.flow, 0.25) }, rect);
+    }
+    return;
+  }
+  const step = Math.max(1, r * (b.tool === 'freckles' ? 0.8 : 0.2));
+  for (let x = r + 8; x <= w - r - 8; x += step) {
+    const y = h / 2 + Math.sin((x / w) * Math.PI * 2) * (h / 2 - r - 4) * 0.6;
+    if (b.tool === 'freckles') scatter(ctx, x, y, r, { ...b, dotSize: Math.min(b.dotSize, 6) }, rect);
+    else stamp(ctx, x, y, r, b);
+  }
+}
+
+// ---- Ring cursor ----------------------------------------------------------------
+/**
+ * Facecard-style ring showing exactly what a dab will cover. Updated once per
+ * animation frame (pointermove can fire far more often than we can raycast).
+ */
+let hover: { x: number; y: number } | null = null;
+let rightDown = false;
+canvas.addEventListener('pointermove', (e) => (hover = { x: e.clientX, y: e.clientY }));
+canvas.addEventListener('pointerleave', () => (hover = null));
+canvas.addEventListener('pointerdown', (e) => e.button === 2 && (rightDown = true));
+window.addEventListener('pointerup', (e) => {
+  if (e.button === 2) rightDown = false;
+  if (e.button === 0 && e.target === canvas) refreshPaintDot(painter.activeLayer);
+});
+
+function updateCursor(): void {
+  const ring = $('cursor');
+  const r = hover && !rightDown ? painter.brushScreenRadius(hover.x, hover.y) : null;
+  canvas.classList.toggle('over-head', r !== null);
+  if (r === null || !hover) return void (ring.style.display = 'none');
+  const box = canvas.getBoundingClientRect();
+  const d = Math.max(6, r * 2);
+  Object.assign(ring.style, {
+    display: 'block',
+    width: `${d}px`,
+    height: `${d}px`,
+    transform: `translate(${hover.x - box.left - d / 2}px, ${hover.y - box.top - d / 2}px)`,
+  });
+}
+
+// ---- Camera shortcuts -------------------------------------------------------------
+$$<HTMLButtonElement>('.view-chips button').forEach(
+  (b) => (b.onclick = () => view.focus(b.dataset.view as keyof typeof HeadScene.VIEWS)),
+);
+
+// ---- Skintone -----------------------------------------------------------------------
+/**
+ * Two ways a swatch can show:
+ *  - An uploaded Sim keeps a "skin kit" (its game files and face shading), so a
+ *    swatch rebuilds the real skin from the game's textures, like CAS does.
+ *  - Otherwise there are no textures to use, so the swatch tints the plain
+ *    skin colour; a loaded skin image is set aside while you preview.
+ */
+let skinKit: SkinKit | null = null;
+let toneJob = 0;
+const skintones = new SkintonePanel((pick) => void applyTone(pick));
+
+async function applyTone({ tone, shift }: SkintonePick): Promise<void> {
+  const job = ++toneJob;
+  if (skinKit) {
+    // Coalesce slider drags: only the newest request draws.
+    await new Promise(requestAnimationFrame);
+    if (job !== toneJob || !skinKit) return;
+    const kit = skinKit;
+    const built = await buildSkin(kit.files, tone.id, shift, kit.details, kit.age, kit.gender, kit.eyes);
+    if (job !== toneJob || kit !== skinKit) return;
+    if (built.skin) {
+      stack.setBase(new ImageData(built.skin.rgba as Uint8ClampedArray<ArrayBuffer>, built.skin.width, built.skin.height));
+      $('toneHint').textContent = 'Rebuilt from your game files: this is the skin the Sim would have in game.';
+    } else $('toneHint').textContent = built.notes[0] ?? 'This skintone has no readable texture.';
+    return;
+  }
+  stack.skin = shiftHex(tone.swatch, shift);
+  if (stack.hasBase) stack.baseHidden = true;
+  $('toneShowImage').hidden = !stack.hasBase;
+  $('toneHint').textContent = stack.hasBase
+    ? 'Previewing the swatch colour. Your loaded skin image is a flat picture, so it can only be swapped out, not recoloured. Upload your Sim to switch real skintones.'
+    : "See how each layer's in-game blend reacts to different skintones.";
+}
+$('toneShowImage').onclick = () => {
+  stack.baseHidden = false;
+  $('toneShowImage').hidden = true;
+  $('toneHint').textContent = 'Showing your loaded skin image.';
+};
+
+/** A swatch colour with the CAS brightness shift applied (HSV value). */
+function shiftHex(hex: string, shift: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const px = new Uint8ClampedArray([(n >> 16) & 255, (n >> 8) & 255, n & 255, 255]);
+  shiftValue(px, shift);
+  return '#' + [px[0], px[1], px[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+/** Forget the uploaded Sim's skin kit (another mesh was loaded). */
+function dropSkinKit(): void {
+  skinKit = null;
+  toneJob++;
+  skintones.useBuiltin();
+  $('toneShowImage').hidden = true;
+}
+
+// ---- Your Sim: model parts ------------------------------------------------------------
+/** What the head card says about where the current model came from. */
+let modelSource: 'placeholder' | 'loaded' | 'starting' = 'placeholder';
+/** Files of the current model, kept so it can be saved as the starting head. */
+let lastFiles: File[] = [];
+
+function renderParts(): void {
+  const parts = view.parts;
+  const multi = parts.length > 1;
+  const isPlaceholder = modelSource === 'placeholder';
+  const status = $('partsStatus');
+  status.classList.toggle('status-ok', modelSource === 'starting');
+  status.textContent =
+    modelSource === 'placeholder'
+      ? 'Painting on a placeholder head. Load the base Sims 4 head (or your own Sim) to paint on a real face.'
+      : modelSource === 'starting'
+        ? '✓ This is your starting head. The painter opens with it.'
+        : multi
+          ? 'Hide anything covering the face. ★ marks the head the camera frames.'
+          : 'Loaded. Press “Use as starting head” to always open with it.';
+  $('partsActions').hidden = isPlaceholder;
+  $('saveStart').hidden = modelSource === 'starting';
+  $('forgetStart').hidden = modelSource !== 'starting';
+  $('partsList').replaceChildren(
+    ...(multi
+      ? parts.map((part) => {
+          const li = document.createElement('li');
+          li.classList.toggle('hidden-part', !part.object.visible);
+          const star = document.createElement('button');
+          star.className = 'star';
+          star.classList.toggle('on', view.focusPart === part);
+          star.textContent = view.focusPart === part ? '★' : '☆';
+          star.title = 'This is the head: frame the camera on it';
+          star.onclick = () => {
+            view.setFocus(view.focusPart === part ? null : part);
+            if (modelSource === 'starting') modelSource = 'loaded';
+            renderParts();
+          };
+          const name = Object.assign(document.createElement('span'), { className: 'pname', textContent: part.name, title: part.name });
+          const eye = document.createElement('button');
+          eye.innerHTML = ICONS[part.object.visible ? 'eye' : 'eyeOff'];
+          eye.title = 'Show / hide (hidden parts can\'t be painted)';
+          eye.onclick = () => {
+            part.object.visible = !part.object.visible;
+            if (modelSource === 'starting') modelSource = 'loaded';
+            renderParts();
+          };
+          li.append(star, name, eye);
+          return li;
+        })
+      : []),
+  );
+}
+$('flipModel').onclick = () => {
+  view.flip();
+  if (modelSource === 'starting') modelSource = 'loaded'; // changed since saving
+  renderParts();
+};
+$('saveStart').onclick = async () => {
+  await saveStartingHead({
+    files: await toStored(lastFiles),
+    hidden: view.parts.filter((p) => !p.object.visible).map((p) => p.name),
+    focus: view.focusPart?.name ?? null,
+    flipped: view.isFlipped,
+  });
+  modelSource = 'starting';
+  renderParts();
+};
+$('forgetStart').onclick = async () => {
+  await clearStartingHead();
+  modelSource = 'loaded';
+  renderParts();
+};
+$('simHelp').onclick = () => $<HTMLDialogElement>('simHelpDialog').showModal();
+
+// ---- Undo / redo / clear -------------------------------------------------------------
+const touched = (layer: Layer | null) => {
+  if (!layer) return;
+  stack.markDirty(layer);
+  refreshPaintDot(layer);
+};
+const undo = () => touched(history.undo());
+const redo = () => touched(history.redo());
+$('undo').onclick = undo;
+$('redo').onclick = redo;
+$('clear').onclick = () => {
+  painter.clearActive();
+  refreshPaintDot(painter.activeLayer);
+};
+
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement && !['range', 'checkbox', 'color'].includes(e.target.type)) return;
+  if (document.querySelector('dialog[open]')) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) redo();
+    else undo();
+  } else if ((e.ctrlKey || e.metaKey) && k === 'y') {
+    e.preventDefault();
+    redo();
+  } else if (k === 'e') setErase(!painter.brush.erase);
+  else if (k === 'm') setMirror(!painter.mirror);
+  else if (k === '[' || k === ']') {
+    painter.brush.size = Math.min(120, Math.max(1, painter.brush.size + (k === ']' ? 2 : -2)));
+    setSlider('size', painter.brush.size);
+    drawBrushPreview();
+  }
+});
+
+// ---- Files -----------------------------------------------------------------------------
+$<HTMLInputElement>('model').onchange = async (e) => {
+  const input = e.target as HTMLInputElement;
+  const files = [...(input.files ?? [])];
+  input.value = ''; // allow re-picking the same file
+  if (!files.length) return;
+  try {
+    await view.loadFiles(files);
+    if (files.some((f) => /\.(obj|dae|glb|gltf)$/i.test(f.name))) {
+      lastFiles = files;
+      modelSource = 'loaded';
+      dropSkinKit();
+    } else {
+      dropSkinKit();
+      // Only a texture was picked: keep it with the current model's files.
+      lastFiles = [...lastFiles.filter((f) => !f.type.startsWith('image/')), ...files];
+    }
+    renderParts();
+  } catch (err) {
+    alert(`Could not load your Sim: ${(err as Error).message}`);
+  }
+};
+$<HTMLInputElement>('base').onchange = async (e) => {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  dropSkinKit();
+  stack.setBase(await createImageBitmap(file));
+};
+// A rip arrives as plain files (OBJ + skin PNG), so it goes through the same path as a manual load.
+async function useRip(files: File[], report: RipReport, kit?: SkinKit): Promise<void> {
+  await view.loadFiles(files);
+  lastFiles = files;
+  modelSource = 'loaded';
+  renderParts();
+  renderReport($('ripReport'), report, files);
+  if (!kit) return dropSkinKit();
+  skinKit = kit;
+  $('toneShowImage').hidden = true;
+  // Every skintone in the game and CC, so the panel matches the Sim's own CAS.
+  const tones = await kit.tones;
+  if (skinKit !== kit) return;
+  skintones.setCatalogue(tones);
+  skintones.showSim(kit.toneId, kit.shift);
+  $('toneHint').textContent = "Your Sim's skintone and brightness. Pick another to rebuild the skin from your game files.";
+}
+setupRipper(useRip);
+Object.assign((window as unknown as { app: object }).app, { useRip });
+setupExport(stack, view, skin.sync);
+
+// ---- Start-up --------------------------------------------------------------------------
+renderPalette();
+// Start on lipstick. Set it as active *before* selectLayer, otherwise selectLayer
+// would save the default brush colour onto whichever layer was active before.
+painter.activeLayer = stack.get('lipstick');
+selectLayer(painter.activeLayer);
+renderParts();
+void loadInitialHead();
+
+/**
+ * Open with the best head available: the saved starting head, else a base
+ * head dropped into public/local/, else the built-in placeholder.
+ */
+async function loadInitialHead(): Promise<void> {
+  try {
+    const saved = await loadStartingHead();
+    if (saved) {
+      const files = fromStored(saved.files);
+      await view.loadFiles(files);
+      view.applySettings(saved);
+      lastFiles = files;
+      modelSource = 'starting';
+    } else {
+      const local = await loadLocalBaseHead();
+      if (!local.length) return;
+      await view.loadFiles(local);
+      lastFiles = local;
+      modelSource = 'loaded';
+    }
+  } catch (err) {
+    console.warn('Could not load the starting head, using the placeholder.', err);
+  }
+  renderParts();
+}
+setMirror(true);
+new ResizeObserver(drawBrushPreview).observe($('brushPreview'));
+
+view.renderer.setAnimationLoop(() => {
+  skin.sync();
+  updateCursor();
+  view.render();
+});

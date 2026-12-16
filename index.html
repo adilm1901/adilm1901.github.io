@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sims 4 Makeup Painter</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top bar: brand + file actions (rarely used, so kept out of the painting area) -->
+      <header class="topbar">
+        <div class="brand"><span class="logo" data-icon="sparkle"></span>Makeup Painter</div>
+        <div class="top-actions">
+          <label class="pill-btn ghost" title="Load a head mesh file (.obj / .dae / .glb), optionally with its skin texture">
+            <span data-icon="head"></span><span class="txt">Load mesh</span><input id="model" type="file" accept=".obj,.dae,.glb,.gltf,image/*" multiple hidden />
+          </label>
+          <label class="pill-btn ghost" title="Show an image (skin or UV template) under the makeup">
+            <span data-icon="image"></span><span class="txt">Template</span><input id="base" type="file" accept="image/*" hidden />
+          </label>
+          <a class="pill-btn ghost" href="/calibrate.html" title="Blend calibration test"><span data-icon="flask"></span><span class="txt">Calibrate</span></a>
+          <button class="pill-btn" id="exportAll" title="Make Sims 4 CC from your layers"><span data-icon="download"></span><span class="txt">Export</span></button>
+        </div>
+      </header>
+
+      <!-- Left rail: one big icon per makeup category, like a makeup bag -->
+      <nav class="rail" aria-label="Makeup categories">
+        <div class="rail-label">Makeup</div>
+        <div id="rail-makeup"></div>
+        <div class="rail-label">Skin</div>
+        <div id="rail-details"></div>
+      </nav>
+
+      <main id="viewport">
+        <div class="view-chips" role="group" aria-label="Camera">
+          <button data-view="face">Face</button>
+          <button data-view="eyes">Eyes</button>
+          <button data-view="lips">Lips</button>
+        </div>
+        <div id="cursor" aria-hidden="true"></div>
+
+        <!-- Bottom bar: the actions people reach for mid-stroke -->
+        <div class="dock" role="toolbar" aria-label="Painting actions">
+          <button id="undo" title="Undo (Ctrl+Z)"><span data-icon="undo"></span><small>Undo</small></button>
+          <button id="redo" title="Redo (Ctrl+Y)"><span data-icon="redo"></span><small>Redo</small></button>
+          <span class="dock-sep"></span>
+          <button id="mirror" class="toggle" title="Mirror strokes left/right (M)"><span data-icon="mirror"></span><small>Mirror</small></button>
+          <button id="erase" class="toggle" title="Eraser (E)"><span data-icon="eraser"></span><small>Eraser</small></button>
+          <span class="dock-sep"></span>
+          <button id="clear" class="danger" title="Clear this layer"><span data-icon="trash"></span><small>Clear</small></button>
+        </div>
+        <p class="controls-hint">Drag to paint · Right-drag to turn · Scroll to zoom</p>
+      </main>
+
+      <aside class="panel">
+        <!-- Active layer -->
+        <section class="card layer-card">
+          <div class="layer-head">
+            <span class="layer-icon" id="layerIcon"></span>
+            <div class="layer-title">
+              <h2 id="layerName">Lipstick</h2>
+              <span class="tag" id="layerGroup">Makeup</span>
+            </div>
+            <button class="icon-btn" id="layerVis" title="Show / hide this layer"></button>
+          </div>
+          <div class="slider-row">
+            <span>Intensity</span>
+            <input id="layerOpacity" class="cute-range" type="range" min="0" max="1" step="0.01" value="1" />
+            <output id="layerOpacityOut">100%</output>
+          </div>
+          <details class="blend-pick" id="blendPick">
+            <summary>
+              <span class="bp-label">In-game blend</span>
+              <span class="bp-current"><b id="blendName"></b><span class="method" id="blendMethod"></span></span>
+            </summary>
+            <p class="bp-effect" id="blendEffect"></p>
+            <div class="bp-options" id="blendOptions"></div>
+          </details>
+        </section>
+
+        <!-- Colour -->
+        <section class="card">
+          <h3>Colour</h3>
+          <div class="tabs" id="paletteTabs" role="tablist"></div>
+          <div class="swatches" id="swatchGrid"></div>
+          <div class="custom-colour">
+            <label class="picker" title="Pick any colour">
+              <input id="color" type="color" value="#b0303c" />
+              <span data-icon="plus"></span>
+            </label>
+            <span>Custom</span>
+            <code id="colorHex">#B0303C</code>
+          </div>
+        </section>
+
+        <!-- Brush -->
+        <section class="card">
+          <h3>Brush</h3>
+          <div class="seg" id="tools">
+            <button data-tool="brush" title="Paint colour"><span data-icon="brush"></span>Brush</button>
+            <button data-tool="blend" title="Soften and spread paint that's already there"><span data-icon="blend"></span>Blend</button>
+            <button data-tool="freckles" title="Spray freckle dots"><span data-icon="freckles"></span>Freckles</button>
+            <button data-tool="mark" title="Place one beauty mark per click"><span data-icon="moles"></span>Mark</button>
+          </div>
+          <div class="brush-preview"><canvas id="brushPreview" width="232" height="64"></canvas></div>
+          <div class="slider-row"><span>Size</span><input id="size" class="cute-range" type="range" min="1" max="120" value="18" /><output id="sizeOut"></output></div>
+          <div class="slider-row"><span>Strength</span><input id="flow" class="cute-range" type="range" min="0.01" max="1" step="0.01" value="0.35" /><output id="flowOut"></output></div>
+          <div class="slider-row" data-for="blend"><span>Diffuse</span><input id="diffuse" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.5" /><output id="diffuseOut"></output></div>
+          <div class="slider-row" data-for="brush"><span>Softness</span><input id="softness" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.7" /><output id="softnessOut"></output></div>
+          <div class="slider-row" data-for="freckles"><span>Amount</span><input id="density" class="cute-range" type="range" min="1" max="30" value="6" /><output id="densityOut"></output></div>
+          <div class="slider-row" data-for="freckles"><span>Dot size</span><input id="dotSize" class="cute-range" type="range" min="0.6" max="10" step="0.1" value="2.5" /><output id="dotSizeOut"></output></div>
+          <div class="slider-row" data-for="freckles"><span>Variety</span><input id="variation" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.6" /><output id="variationOut"></output></div>
+          <div class="slider-row" data-for="brush blend freckles" title="Steadies your stroke: the brush trails the pointer slightly"><span>Smoothing</span><input id="smoothing" class="cute-range" type="range" min="0" max="1" step="0.01" value="0" /><output id="smoothingOut"></output></div>
+        </section>
+
+        <!-- Skin preview + advanced mode -->
+        <section class="card" id="skinCard">
+          <div class="card-head">
+            <h3>Skintone</h3>
+            <span class="tone-label" id="toneLabel"></span>
+          </div>
+          <div class="tabs" id="toneTabs" role="tablist" aria-label="Undertone"></div>
+          <div class="skins tone-grid" id="skins"></div>
+          <div class="slider-row" title="The CAS skintone brightness slider"><span>Brightness</span><input id="toneShift" class="cute-range" type="range" min="-0.05" max="0.05" step="0.005" value="0" /><output id="toneShiftOut"></output></div>
+          <button class="link-btn" id="toneReset" hidden>Back to your Sim's skintone</button>
+          <button class="link-btn" id="toneShowImage" hidden>Show the loaded skin image again</button>
+          <p class="hint" id="toneHint">See how each layer's in-game blend reacts to different skintones.</p>
+        </section>
+
+        <!-- Sim model parts (shown once a multi-part Sim is loaded) -->
+        <section class="card" id="partsCard">
+          <div class="card-head">
+            <h3>Your Sim</h3>
+            <button class="icon-btn small" id="simHelp" title="How to get your Sim's model"><span data-icon="help"></span></button>
+          </div>
+          <button class="pill-btn rip-cta" id="openRipper"><span data-icon="head"></span>Upload your Sim</button>
+          <div class="rip-report" id="ripReport" hidden></div>
+          <p class="hint" id="partsStatus">Painting on a placeholder head. Load the base Sims 4 head (or your own Sim) to paint on a real face.</p>
+          <ul class="parts" id="partsList"></ul>
+          <div class="parts-actions" id="partsActions" hidden>
+            <button class="chip-btn" id="flipModel"><span data-icon="flip"></span>Turn around</button>
+            <button class="chip-btn" id="saveStart" title="Open the painter with this head every time"><span data-icon="sparkle"></span>Use as starting head</button>
+          </div>
+          <button class="link-btn" id="forgetStart" hidden>Forget starting head</button>
+        </section>
+      </aside>
+    </div>
+    <dialog class="help" id="simHelpDialog">
+      <h2>Upload your Sim</h2>
+      <p>Press <b>Upload your Sim</b> in <i>Your Sim</i>, choose your game folder and your Sims 4 Documents folder, then pick one of your Sims from any save. You get their head with their sculpts and sliders, their skin, and which skintone they use (base game or CC).</p>
+      <p class="hint">Only Sims from households you created are listed: premade families and townies are hidden. CC you've moved out of Mods (into e.g. <code>Mods(Moved)</code>) is still read, so Sims look as you made them.</p>
+      <p class="hint">For the <b>base head</b>, upload a brand-new young adult Sim whose face you never changed, then press <b>Use as starting head</b>.</p>
+      <h2>Load a real Sims 4 head</h2>
+      <p><b>The base head</b> (the default face all CAS meshes are built on) is the best canvas for makeup that fits every Sim. The easiest clean way to get it:</p>
+      <ol>
+        <li>In CAS, make a new <b>young adult female</b> Sim and don't touch any face sliders. Save her in a household.</li>
+        <li>Export her with SimRipper (steps below). With no slider changes, her head <i>is</i> the base head.</li>
+        <li>Load it, hide hair/body, then press <b>Use as starting head</b>. The painter opens with it from then on.</li>
+      </ol>
+      <p class="hint">Already have the base head as a mesh from Sims 4 Studio or Blender (.obj / .dae / .glb)? Load that directly instead.</p>
+      <h2>Paint on your own Sim</h2>
+      <ol>
+        <li>Download <b>TS4 SimRipper Classic</b> (Windows) from ModTheSims.</li>
+        <li>Open it, choose your <b>save game</b>, then pick your Sim. Their face sliders and sculpts are applied for you.</li>
+        <li>Choose to save as <b>separate mesh parts</b> (head, hair, body…) and export as <b>.dae</b> or <b>.obj</b>. It also saves a skin texture (PNG).</li>
+        <li>Here, click <b>Load mesh</b> and select the mesh <i>and</i> the skin PNG together.</li>
+        <li>In <b>Your Sim</b>, hide hair or accessories that cover the face, and press <b>★</b> on the head if it isn't picked automatically.</li>
+      </ol>
+      <p class="hint">Makeup textures use the same CAS layout across every Sim of the same age and frame, so what you paint here fits any Sim in game. Loading your own Sim just lets you see it on their face.</p>
+      <form method="dialog"><button class="pill-btn">Got it</button></form>
+    </dialog>
+    <dialog class="help ripper exporter" id="exportDialog">
+      <h2>Export to The Sims 4</h2>
+      <p class="hint">Each layer becomes its own item in Create-a-Sim. Pick which ones to include, name them and choose where they show up in game.</p>
+      <label class="exp-creator">Creator name <input id="expCreator" maxlength="32" placeholder="YourName" autocomplete="off" /></label>
+      <ul class="exp-list" id="expList"></ul>
+      <p class="exp-empty hint" id="expEmpty" hidden>Nothing painted yet: paint a layer first, then come back here.</p>
+      <details class="exp-help">
+        <summary>How to use it in game</summary>
+        <ol>
+          <li>Put the <code>.package</code> file in <code>Documents\Electronic Arts\The Sims 4\Mods</code>.</li>
+          <li>In game: Options → Game Options → Other → tick <b>Enable Custom Content and Mods</b>, then restart.</li>
+          <li>Find your items in Create-a-Sim under the slot shown here (makeup items under Makeup, details under Skin Details). Ages teen to elder, all genders.</li>
+        </ol>
+        <p class="hint">Each export gets new ids, so exporting again adds new items instead of replacing the old ones: delete old packages you don't want.</p>
+      </details>
+      <p class="rip-progress" id="expProgress" aria-live="polite"></p>
+      <div class="rip-actions">
+        <button class="link-btn" id="expPngs" title="The raw layer images, for Sims 4 Studio">Download PNGs instead</button>
+        <span class="grow"></span>
+        <form method="dialog"><button class="chip-btn">Close</button></form>
+        <button class="pill-btn" id="expGo"><span data-icon="download"></span>Download .package</button>
+      </div>
+    </dialog>
+    <dialog class="help ripper" id="ripDialog">
+      <h2>Upload your Sim</h2>
+      <p class="hint">Reads your game and save files right here in the browser. Nothing is uploaded, and the files are only read, never changed.</p>
+      <div class="rip-step">
+        <span class="num">1</span>
+        <div class="grow">
+          <b>Game folder</b>
+          <small id="gameFolderStatus">Where The Sims 4 is installed: the folder with <code>Data</code>, <code>EP01</code>… inside. The EA app shows it under The Sims 4 → ⋯ → View properties.</small>
+        </div>
+        <button class="chip-btn" id="pickGame">Choose…</button>
+        <input type="file" id="pickGameFallback" webkitdirectory hidden />
+      </div>
+      <div class="rip-step">
+        <span class="num">2</span>
+        <div class="grow">
+          <b>Your Sims 4 folder</b>
+          <small id="userFolderStatus">In Documents: <code>Electronic Arts\The Sims 4</code> (has your saves and Mods)</small>
+        </div>
+        <button class="chip-btn" id="pickUser">Choose…</button>
+        <input type="file" id="pickUserFallback" webkitdirectory hidden />
+      </div>
+      <div class="rip-step" id="simStep" hidden>
+        <span class="num">3</span>
+        <div class="grow">
+          <b>Pick one of your Sims</b>
+          <div class="rip-row">
+            <select id="saveSelect" title="Save file"></select>
+            <input type="search" id="simSearch" placeholder="Search Sims…" />
+          </div>
+          <ul class="sim-list" id="simList"></ul>
+        </div>
+      </div>
+      <p class="rip-progress" id="ripProgress" aria-live="polite"></p>
+      <div class="rip-actions">
+        <button class="link-btn" id="forgetFolders" hidden>Forget folders</button>
+        <span class="grow"></span>
+        <form method="dialog"><button class="chip-btn">Close</button></form>
+        <button class="pill-btn" id="ripGo" disabled>Upload Sim</button>
+      </div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

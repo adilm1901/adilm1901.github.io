@@ -1,0 +1,4 @@
+# EA game assets (base head mesh, skin textures) must never be committed.
+*
+!.gitignore
+!README.md

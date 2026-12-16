@@ -1,0 +1,1863 @@
+{
+ "colourTags": [
+  {
+   "value": 65,
+   "name": "Color_Red"
+  },
+  {
+   "value": 68,
+   "name": "Color_Blue"
+  },
+  {
+   "value": 69,
+   "name": "Color_Green"
+  },
+  {
+   "value": 90,
+   "name": "Color_DarkBrown"
+  },
+  {
+   "value": 91,
+   "name": "Color_Brown"
+  },
+  {
+   "value": 92,
+   "name": "Color_Gray"
+  },
+  {
+   "value": 93,
+   "name": "Color_Black"
+  },
+  {
+   "value": 95,
+   "name": "Color_Orange"
+  },
+  {
+   "value": 97,
+   "name": "Color_Amber"
+  },
+  {
+   "value": 98,
+   "name": "Color_Aqua"
+  },
+  {
+   "value": 99,
+   "name": "Color_HazelBlue"
+  },
+  {
+   "value": 100,
+   "name": "Color_HazelGreen"
+  },
+  {
+   "value": 101,
+   "name": "Color_LightBlue"
+  },
+  {
+   "value": 102,
+   "name": "Color_LightBrown"
+  },
+  {
+   "value": 103,
+   "name": "Color_LightGreen"
+  },
+  {
+   "value": 104,
+   "name": "Color_Yellow"
+  },
+  {
+   "value": 105,
+   "name": "Color_White"
+  },
+  {
+   "value": 106,
+   "name": "Color_Pink"
+  },
+  {
+   "value": 107,
+   "name": "Color_Purple"
+  },
+  {
+   "value": 108,
+   "name": "Color_Burgundy"
+  },
+  {
+   "value": 109,
+   "name": "Color_Cream"
+  },
+  {
+   "value": 256,
+   "name": "Color_Silver"
+  },
+  {
+   "value": 257,
+   "name": "Color_Gold"
+  },
+  {
+   "value": 258,
+   "name": "Color_Magenta"
+  },
+  {
+   "value": 259,
+   "name": "Color_Teal"
+  },
+  {
+   "value": 260,
+   "name": "Color_Turquoise"
+  },
+  {
+   "value": 261,
+   "name": "Color_BlueNavy"
+  },
+  {
+   "value": 292,
+   "name": "Color_BlueLight"
+  },
+  {
+   "value": 293,
+   "name": "Color_BrownLight"
+  },
+  {
+   "value": 294,
+   "name": "Color_Beige"
+  },
+  {
+   "value": 311,
+   "name": "Color_GreenNavy"
+  }
+ ],
+ "slots": [
+  {
+   "id": "lipstick",
+   "label": "Lipstick",
+   "layers": [
+    "lipstick"
+   ],
+   "bodyType": 29,
+   "sortPriority": 2,
+   "tags": [
+    {
+     "category": 111,
+     "value": 1530
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 2054
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 2053
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 8312,
+   "species": 1,
+   "occultBits": 2,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.20000000298023224,
+    "max": 0.30000001192092896,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.30000001192092896,
+    "max": 0.30000001192092896,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 5500,
+   "compositionMethod": 4,
+   "uvOverride": 29,
+   "specular": {
+    "type": 3129306232,
+    "group": 0,
+    "instance": "b637d262de225478"
+   }
+  },
+  {
+   "id": "eyeshadow",
+   "label": "Eyeshadow",
+   "layers": [
+    "eyeshadow"
+   ],
+   "bodyType": 30,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 68,
+     "value": 84
+    },
+    {
+     "category": 68,
+     "value": 72
+    },
+    {
+     "category": 68,
+     "value": 291
+    },
+    {
+     "category": 68,
+     "value": 71
+    },
+    {
+     "category": 111,
+     "value": 1530
+    },
+    {
+     "category": 109,
+     "value": 12319
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 2054
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 2053
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 8312,
+   "species": 1,
+   "occultBits": 0,
+   "unknown1": "0000000000000000",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 5200,
+   "compositionMethod": 4,
+   "uvOverride": 30,
+   "specular": {
+    "type": 3129306232,
+    "group": 0,
+    "instance": "54307feb9e2652ce"
+   }
+  },
+  {
+   "id": "eyeliner",
+   "label": "Eyeliner",
+   "layers": [
+    "eyeliner"
+   ],
+   "bodyType": 31,
+   "sortPriority": 2,
+   "tags": [
+    {
+     "category": 111,
+     "value": 1530
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 2054
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 2053
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 8312,
+   "species": 1,
+   "occultBits": 2,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": 0,
+    "max": 0,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": 0,
+    "max": 0.800000011920929,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 5300,
+   "compositionMethod": 0,
+   "uvOverride": 31
+  },
+  {
+   "id": "blush",
+   "label": "Blush",
+   "layers": [
+    "blush"
+   ],
+   "bodyType": 32,
+   "sortPriority": 1,
+   "tags": [
+    {
+     "category": 111,
+     "value": 1530
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 2054
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 2053
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 8312,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": 0,
+    "max": 0,
+    "step": 0
+   },
+   "saturation": {
+    "min": 0,
+    "max": 0,
+    "step": 0
+   },
+   "brightness": {
+    "min": 0,
+    "max": 0,
+    "step": 0
+   },
+   "sortLayer": 5600,
+   "compositionMethod": 2,
+   "uvOverride": 32
+  },
+  {
+   "id": "facepaint",
+   "label": "Face paint",
+   "layers": [
+    "facepaint"
+   ],
+   "bodyType": 33,
+   "sortPriority": 3,
+   "tags": [
+    {
+     "category": 68,
+     "value": 84
+    },
+    {
+     "category": 68,
+     "value": 72
+    },
+    {
+     "category": 68,
+     "value": 291
+    },
+    {
+     "category": 68,
+     "value": 71
+    },
+    {
+     "category": 111,
+     "value": 1530
+    },
+    {
+     "category": 111,
+     "value": 1529
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.20000000298023224,
+    "max": 0.10000000149011612,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.20000000298023224,
+    "max": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 7500,
+   "compositionMethod": 0,
+   "uvOverride": 33
+  },
+  {
+   "id": "freckles",
+   "label": "Freckles",
+   "layers": [
+    "freckles"
+   ],
+   "bodyType": 39,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 113,
+     "value": 1650
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 0,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2100,
+   "compositionMethod": 0,
+   "uvOverride": 39
+  },
+  {
+   "id": "moleLeftLip",
+   "label": "Mole: left lip",
+   "layers": [
+    "moles"
+   ],
+   "bodyType": 43,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 0,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2100,
+   "compositionMethod": 0,
+   "uvOverride": 43
+  },
+  {
+   "id": "moleRightLip",
+   "label": "Mole: right lip",
+   "layers": [
+    "moles"
+   ],
+   "bodyType": 44,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2100,
+   "compositionMethod": 0,
+   "uvOverride": 44
+  },
+  {
+   "id": "moleLeftCheek",
+   "label": "Mole: left cheek",
+   "layers": [
+    "moles"
+   ],
+   "bodyType": 55,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2100,
+   "compositionMethod": 3,
+   "uvOverride": 55
+  },
+  {
+   "id": "moleRightCheek",
+   "label": "Mole: right cheek",
+   "layers": [
+    "moles"
+   ],
+   "bodyType": 56,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2100,
+   "compositionMethod": 3,
+   "uvOverride": 56
+  },
+  {
+   "id": "moleFace",
+   "label": "Moles: face",
+   "layers": [
+    "moles"
+   ],
+   "bodyType": 95,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2100,
+   "compositionMethod": 3,
+   "uvOverride": 95
+  },
+  {
+   "id": "creaseForehead",
+   "label": "Detail: forehead crease",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 38,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 68,
+     "value": 84
+    },
+    {
+     "category": 68,
+     "value": 72
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2200,
+   "compositionMethod": 3,
+   "uvOverride": 38
+  },
+  {
+   "id": "creaseMouth",
+   "label": "Detail: mouth crease",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 57,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12400,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2200,
+   "compositionMethod": 3,
+   "uvOverride": 57
+  },
+  {
+   "id": "brow",
+   "label": "Detail: brow",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 64,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2050,
+   "compositionMethod": 3,
+   "uvOverride": 55
+  },
+  {
+   "id": "eyeSocket",
+   "label": "Detail: eye socket",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 65,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2050,
+   "compositionMethod": 3,
+   "uvOverride": 68
+  },
+  {
+   "id": "eyelid",
+   "label": "Detail: eyelid",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 66,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2200,
+   "compositionMethod": 3,
+   "uvOverride": 66
+  },
+  {
+   "id": "mouth",
+   "label": "Detail: mouth",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 67,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2050,
+   "compositionMethod": 3,
+   "uvOverride": 68
+  },
+  {
+   "id": "cheekLeft",
+   "label": "Detail: left cheek",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 68,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 68,
+     "value": 84
+    },
+    {
+     "category": 68,
+     "value": 72
+    },
+    {
+     "category": 68,
+     "value": 291
+    },
+    {
+     "category": 68,
+     "value": 71
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2050,
+   "compositionMethod": 3,
+   "uvOverride": 68
+  },
+  {
+   "id": "cheekRight",
+   "label": "Detail: right cheek",
+   "layers": [
+    "skindetail"
+   ],
+   "bodyType": 69,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 68,
+     "value": 84
+    },
+    {
+     "category": 68,
+     "value": 72
+    },
+    {
+     "category": 68,
+     "value": 291
+    },
+    {
+     "category": 68,
+     "value": 71
+    },
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 82
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 12408,
+   "species": 1,
+   "occultBits": 32,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 2050,
+   "compositionMethod": 3,
+   "uvOverride": 68
+  }
+ ]
+}

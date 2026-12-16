@@ -1,0 +1,21 @@
+{
+  "name": "sims4-makeup-painter",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "tsx": "^4.23.16",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.3"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "^5.3.1",
+    "three": "^0.187.0"
+  }
+}
