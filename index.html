@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Paint makeup and skin details onto a 3D Sims 4 head in your browser, then export them as Create-a-Sim custom content (.package)." />
     <title>Sims 4 Makeup Painter</title>
   </head>
   <body>
@@ -18,7 +19,7 @@
           <label class="pill-btn ghost" title="Show an image (skin or UV template) under the makeup">
             <span data-icon="image"></span><span class="txt">Template</span><input id="base" type="file" accept="image/*" hidden />
           </label>
-          <a class="pill-btn ghost" href="/calibrate.html" title="Blend calibration test"><span data-icon="flask"></span><span class="txt">Calibrate</span></a>
+          <a class="pill-btn ghost" href="calibrate.html" title="Blend calibration test"><span data-icon="flask"></span><span class="txt">Calibrate</span></a>
           <button class="pill-btn" id="exportAll" title="Make Sims 4 CC from your layers"><span data-icon="download"></span><span class="txt">Export</span></button>
         </div>
       </header>
@@ -32,6 +33,12 @@
       </nav>
 
       <main id="viewport">
+        <div class="welcome" id="welcome" hidden>
+          <h2>Paint makeup for your Sims</h2>
+          <p>Start with your own Sim's face: the app reads your game and saves right here in the browser. Nothing is uploaded.</p>
+          <button class="pill-btn rip-cta" id="welcomeRip"><span data-icon="head"></span>Upload your Sim</button>
+          <button class="link-btn" id="welcomeSkip">Paint on the placeholder for now</button>
+        </div>
         <div class="view-chips" role="group" aria-label="Camera">
           <button data-view="face">Face</button>
           <button data-view="eyes">Eyes</button>

@@ -5,8 +5,8 @@
  * same size/aspect as the Sims 4 CAS texture atlas the head's UVs were authored
  * for. Otherwise the exported PNG won't line up in-game.
  *
- * TODO(Phase 0): confirm against a base-game makeup texture exported from
- * Sims 4 Studio (CAS atlas is commonly 1024x2048; HQ textures are 2x that).
+ * Confirmed: EA's makeup textures are 1024x2048 (HQ-mode CC is 2x that,
+ * which the game scales; the exporter writes 1024x2048 like EA).
  */
 export const TEX_W = 1024;
 export const TEX_H = 2048;

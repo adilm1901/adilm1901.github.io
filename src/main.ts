@@ -431,6 +431,13 @@ let modelSource: 'placeholder' | 'loaded' | 'starting' = 'placeholder';
 /** Files of the current model, kept so it can be saved as the starting head. */
 let lastFiles: File[] = [];
 
+let welcomeDismissed = false;
+$('welcomeSkip').onclick = () => {
+  welcomeDismissed = true;
+  $('welcome').hidden = true;
+};
+$('welcomeRip').onclick = () => $('openRipper').click();
+
 function renderParts(): void {
   const parts = view.parts;
   const multi = parts.length > 1;
@@ -446,6 +453,8 @@ function renderParts(): void {
           ? 'Hide anything covering the face. ★ marks the head the camera frames.'
           : 'Loaded. Press “Use as starting head” to always open with it.';
   $('partsActions').hidden = isPlaceholder;
+  // First visit (no head yet): point at "Upload your Sim", which is below the fold.
+  $('welcome').hidden = !isPlaceholder || welcomeDismissed;
   $('saveStart').hidden = modelSource === 'starting';
   $('forgetStart').hidden = modelSource !== 'starting';
   $('partsList').replaceChildren(

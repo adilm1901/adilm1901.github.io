@@ -71,15 +71,17 @@ export function fromStored(files: StoredFile[]): File[] {
 
 /**
  * Developer fallback: a base head dropped into `public/local/` (git-ignored,
- * so EA's mesh never ends up in the repo). Tried only when nothing is saved.
+ * so EA's mesh never ends up in the repo). Tried only when nothing is saved,
+ * and only by the dev server: the build leaves that folder out.
  */
 const LOCAL_CANDIDATES = ['base-head.obj', 'base-head.dae', 'base-head.glb', 'base-head.png'];
 
 export async function loadLocalBaseHead(): Promise<File[]> {
   const found: File[] = [];
+  if (!import.meta.env.DEV) return found;
   for (const name of LOCAL_CANDIDATES) {
     try {
-      const res = await fetch(`/local/${name}`);
+      const res = await fetch(`${import.meta.env.BASE_URL}local/${name}`);
       // Dev servers may answer a missing file with the HTML page, so check the type too.
       if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) continue;
       const blob = await res.blob();
