@@ -1,5 +1,7 @@
 # Sims 4 Makeup Painter
 
+**Live:** <https://adilm1901.github.io/>
+
 Paint makeup and skin details straight onto a 3D Sims 4 head in your browser,
 then download them as a `.package` of Create-a-Sim custom content.
 
@@ -51,6 +53,10 @@ This type-checks and writes the finished site to `dist/`: about 1 MB of
 static files. Upload the contents of `dist/` to any static host: GitHub Pages,
 Netlify, Cloudflare Pages, or any web server. Paths are relative, so it also
 works from a sub-folder (like `username.github.io/makeup-painter/`).
+
+This repo deploys itself: `.github/workflows/deploy.yml` builds and publishes
+`dist/` to GitHub Pages on every push to `main` (one-time setup: **Settings →
+Pages → Source: GitHub Actions**).
 
 To try the built site locally first:
 

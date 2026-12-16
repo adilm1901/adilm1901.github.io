@@ -1,8 +1,8 @@
 // End-to-end: build a package from test layers, then read it back with the ripper's
 // readers (the same ones that read the game) and check every field that matters.
 import { writeFile } from 'node:fs/promises';
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Package, fileSource } from '../src/ripper/dbpf';
 import { parseCasp } from '../src/ripper/formats';
 import { decodeLRLE } from '../src/ripper/textures';
@@ -20,7 +20,7 @@ const items = [
   { name: 'Test Mole', slot: SLOTS.find((s) => s.id === 'moleLeftCheek')!, method: 0, image: blob(380, 760, 6, [40, 25, 20]) },
 ].map((i) => ({ ...i, colour: swatchColour(i.image) }));
 const pkg = await buildPackage(items, 'Tester');
-await writeFile(join(tmpdir(), "test-makeup.package"), pkg);
+await writeFile(join(tmpdir(), 'test-makeup.package'), pkg);
 const p = await Package.open(fileSource(new File([pkg as BlobPart], 'test.package')));
 console.log('package', pkg.length, 'bytes,', p.entries.length, 'resources');
 for (const e of p.entries) {
