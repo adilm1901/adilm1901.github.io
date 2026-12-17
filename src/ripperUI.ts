@@ -218,6 +218,14 @@ export function setupRipper(onRipped: (files: File[], report: RipReport, kit: Sk
         const png = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PNG encode failed'))), 'image/png'));
         out.push(new File([png], `${base}_skin.png`, { type: 'image/png' }));
       }
+      if (result.brows) {
+        const c = document.createElement('canvas');
+        c.width = result.brows.width;
+        c.height = result.brows.height;
+        c.getContext('2d')!.putImageData(new ImageData(result.brows.rgba as Uint8ClampedArray<ArrayBuffer>, result.brows.width, result.brows.height), 0, 0);
+        const png = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('PNG encode failed'))), 'image/png'));
+        out.push(new File([png], `${base}_brows.png`, { type: 'image/png' }));
+      }
       await onRipped(out, result.report, {
         files,
         details: result.details,

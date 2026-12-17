@@ -134,6 +134,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
 
   $('exportAll').onclick = () => {
     say('');
+    stack.flush();
     rows = stack.layers
       .filter(hasPaint)
       .reverse() // top of the stack first, like the layer list

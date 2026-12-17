@@ -38,6 +38,7 @@ function download(blob: Blob, name: string): void {
  * just be a blank item in game.
  */
 export async function exportAll(stack: LayerStack): Promise<number> {
+  stack.flush();
   const painted = stack.layers.filter(hasPaint);
   for (const layer of painted) {
     const blob = await layerBlob(layer);

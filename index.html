@@ -13,13 +13,16 @@
       <header class="topbar">
         <div class="brand"><span class="logo" data-icon="sparkle"></span>Makeup Painter</div>
         <div class="top-actions">
-          <label class="pill-btn ghost" title="Load a head mesh file (.obj / .dae / .glb), optionally with its skin texture">
-            <span data-icon="head"></span><span class="txt">Load mesh</span><input id="model" type="file" accept=".obj,.dae,.glb,.gltf,image/*" multiple hidden />
+          <details class="menu" id="loadMenu">
+            <summary class="pill-btn ghost" title="Load a Sim or a head mesh"><span data-icon="head"></span><span class="txt">Load Sim</span><span class="caret"></span></summary>
+            <div class="menu-pop">
+              <button class="menu-item" id="loadSim"><b>Load Sim</b><small>Choose your game and saves folders, then pick a Sim</small></button>
+              <label class="menu-item"><b>Load mesh</b><small>A head mesh file (.obj, .dae, .glb), optionally with its skin texture</small><input id="model" type="file" accept=".obj,.dae,.glb,.gltf,image/*" multiple hidden /></label>
+            </div>
+          </details>
+          <label class="pill-btn ghost" title="Show a makeup or skin image (PNG) under your layers">
+            <span data-icon="image"></span><span class="txt">Upload makeup</span><input id="base" type="file" accept="image/*" hidden />
           </label>
-          <label class="pill-btn ghost" title="Show an image (skin or UV template) under the makeup">
-            <span data-icon="image"></span><span class="txt">Template</span><input id="base" type="file" accept="image/*" hidden />
-          </label>
-          <a class="pill-btn ghost" href="calibrate.html" title="Blend calibration test"><span data-icon="flask"></span><span class="txt">Calibrate</span></a>
           <button class="pill-btn" id="exportAll" title="Make Sims 4 CC from your layers"><span data-icon="download"></span><span class="txt">Export</span></button>
         </div>
       </header>
@@ -75,14 +78,22 @@
             <input id="layerOpacity" class="cute-range" type="range" min="0" max="1" step="0.01" value="1" />
             <output id="layerOpacityOut">100%</output>
           </div>
-          <details class="blend-pick" id="blendPick">
-            <summary>
-              <span class="bp-label">In-game blend</span>
-              <span class="bp-current"><b id="blendName"></b><span class="method" id="blendMethod"></span></span>
-            </summary>
-            <p class="bp-effect" id="blendEffect"></p>
-            <div class="bp-options" id="blendOptions"></div>
-          </details>
+          <label class="slider-row blend-row" title="How this category mixes with the skin in game">
+            <span>Blend</span>
+            <select id="blendSelect"></select>
+          </label>
+          <div class="sublayers">
+            <div class="sub-head">
+              <span>Layers</span>
+              <button class="mini-btn" id="subAdd" title="Add a layer above the selected one (up to 4)"><span data-icon="plus"></span>Add</button>
+            </div>
+            <ul class="sub-list" id="subList"></ul>
+            <div class="sub-actions">
+              <button class="mini-btn" id="subMergeDown" title="Merge the selected layer into the one below">Merge down</button>
+              <button class="mini-btn" id="subMergeAll" title="Merge all visible layers into one">Merge all</button>
+              <button class="mini-btn danger" id="subDelete" title="Delete the selected layer">Delete</button>
+            </div>
+          </div>
         </section>
 
         <!-- Colour -->
@@ -91,12 +102,20 @@
           <div class="tabs" id="paletteTabs" role="tablist"></div>
           <div class="swatches" id="swatchGrid"></div>
           <div class="custom-colour">
-            <label class="picker" title="Pick any colour">
-              <input id="color" type="color" value="#b0303c" />
-              <span data-icon="plus"></span>
-            </label>
-            <span>Custom</span>
-            <code id="colorHex">#B0303C</code>
+            <button class="mix-toggle" id="mixToggle" aria-expanded="false" title="Mix your own colour">
+              <span class="chip" id="colorChip"></span><span>Mix a colour</span><span class="caret"></span>
+            </button>
+            <button class="icon-btn small" id="dropper" title="Pick a colour from the head (I)"><span data-icon="dropper"></span></button>
+          </div>
+          <div class="mixer" id="mixer" hidden>
+            <div class="sv"><div class="sv-knob"></div></div>
+            <input type="range" class="hue-range" min="0" max="360" step="1" aria-label="Hue" />
+            <div class="shades" title="Lighter and darker shades"></div>
+            <div class="mixer-row">
+              <input class="hex-in" id="colorHex" maxlength="7" spellcheck="false" aria-label="Hex colour" />
+              <button class="mini-btn" id="saveCustom"><span data-icon="plus"></span>Save to Custom</button>
+            </div>
+            <p class="mixer-note" id="mixerNote"></p>
           </div>
         </section>
 
@@ -110,7 +129,7 @@
             <button data-tool="mark" title="Place one beauty mark per click"><span data-icon="moles"></span>Mark</button>
           </div>
           <div class="brush-preview"><canvas id="brushPreview" width="232" height="64"></canvas></div>
-          <div class="slider-row"><span>Size</span><input id="size" class="cute-range" type="range" min="1" max="120" value="18" /><output id="sizeOut"></output></div>
+          <div class="slider-row"><span>Size</span><input id="size" class="cute-range" type="range" min="1" max="50" step="1" value="18" /><output id="sizeOut"></output></div>
           <div class="slider-row"><span>Strength</span><input id="flow" class="cute-range" type="range" min="0.01" max="1" step="0.01" value="0.35" /><output id="flowOut"></output></div>
           <div class="slider-row" data-for="blend"><span>Diffuse</span><input id="diffuse" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.5" /><output id="diffuseOut"></output></div>
           <div class="slider-row" data-for="brush"><span>Softness</span><input id="softness" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.7" /><output id="softnessOut"></output></div>

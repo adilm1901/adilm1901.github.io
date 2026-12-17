@@ -1,4 +1,4 @@
-/** Small colour helpers shared by the preview shader, calibration page and UI. */
+/** Small colour helpers shared by the preview shader and UI. */
 
 export function overlay(skin: number, o: number): number {
   return skin < 0.5 ? 2 * skin * o : 1 - 2 * (1 - skin) * (1 - o);

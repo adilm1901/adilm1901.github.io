@@ -227,7 +227,9 @@ export class HeadScene {
    */
   async loadFiles(files: File[]): Promise<void> {
     const model = files.find((f) => /\.(obj|dae|glb|gltf)$/i.test(f.name));
-    const image = files.find((f) => f.type.startsWith('image/'));
+    // An uploaded Sim's eyebrows come as "<name>_brows.png": their own layer, not the skin.
+    const brows = files.find((f) => /_brows\.png$/i.test(f.name));
+    const image = files.find((f) => f.type.startsWith('image/') && f !== brows);
     if (!model && !image) throw new Error('Pick a .obj, .dae, .glb or .gltf file (and optionally its skin texture).');
     if (model) {
       const name = model.name.toLowerCase();
@@ -248,6 +250,8 @@ export class HeadScene {
       this.isPlaceholder = false;
     }
     if (image) this.stack.setBase(await createImageBitmap(image));
+    // A new head without brows (e.g. a mesh file) mustn't keep the last Sim's brows.
+    if (model || brows) this.stack.setBrows(brows ? await createImageBitmap(brows) : null);
   }
 }
 

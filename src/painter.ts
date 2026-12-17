@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { beautyMark, blendDab, DirtyRect, scatter, stamp, type BrushSettings } from './brush';
 import { TEX_H, TEX_W } from './config';
 import type { History } from './history';
-import type { Layer, LayerStack } from './layers';
+import { paintTarget, type Layer, type LayerStack } from './layers';
 import type { HeadScene } from './scene';
 
 type Px = { x: number; y: number };
@@ -145,7 +145,7 @@ export class Painter {
       else this.last.mirror = null;
     }
     this.placedMark = true;
-    this.stack.markDirty(this.activeLayer);
+    this.stack.markDirty(this.activeLayer, this.rect.clamp(TEX_W, TEX_H));
   }
 
   /**
@@ -191,7 +191,7 @@ export class Painter {
   private strokeTo(side: 'main' | 'mirror', uv: THREE.Vector2, radius: number): void {
     const to = this.uvToPx(uv);
     const from = this.last[side];
-    const ctx = this.activeLayer.ctx;
+    const ctx = paintTarget(this.activeLayer).ctx;
 
     if (from) {
       const dist = Math.hypot(to.x - from.x, to.y - from.y);
@@ -255,7 +255,7 @@ export class Painter {
   /** Clear the active layer as one undoable step. */
   clearActive(): void {
     this.history.begin(this.activeLayer);
-    this.activeLayer.ctx.clearRect(0, 0, TEX_W, TEX_H);
+    paintTarget(this.activeLayer).ctx.clearRect(0, 0, TEX_W, TEX_H);
     this.history.commit({ x: 0, y: 0, w: TEX_W, h: TEX_H });
     this.stack.markDirty(this.activeLayer);
   }

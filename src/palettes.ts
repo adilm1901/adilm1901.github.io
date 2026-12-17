@@ -45,3 +45,27 @@ export function pushRecent(hex: string): string[] {
   localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   return list;
 }
+
+// ---- Custom colours: saved from the colour mixer, shown in the "Custom" tab ----
+const CUSTOM_KEY = 'custom-colours';
+export const CUSTOM_MAX = 18;
+
+export function loadCustom(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+/** Add a colour (newest first). Returns false if the list is already full. */
+export function addCustom(hex: string): boolean {
+  const list = loadCustom().filter((c) => c !== hex);
+  if (list.length >= CUSTOM_MAX) return false;
+  localStorage.setItem(CUSTOM_KEY, JSON.stringify([hex, ...list]));
+  return true;
+}
+
+export function removeCustom(hex: string): void {
+  localStorage.setItem(CUSTOM_KEY, JSON.stringify(loadCustom().filter((c) => c !== hex)));
+}

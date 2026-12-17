@@ -1,13 +1,55 @@
 import * as THREE from 'three';
 import { DEFAULT_SKIN, LAYER_DEFS, TEX_H, TEX_W, type LayerDef, type LayerId } from './config';
 
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** Most sub-layers one category can hold. */
+export const MAX_SUBS = 4;
+
+/** One paintable sheet inside a category. Sheets stack normally (top over bottom). */
+export interface SubLayer {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  visible: boolean;
+  opacity: number;
+}
+
+/**
+ * A makeup category (Lipstick, Blush...). It exports as one CAS item and is
+ * blended onto the skin with one in-game blend, so its sub-layers are first
+ * flattened into `canvas`, which is what the 3D view and the exporter read.
+ * Paint goes into the selected sub-layer, never into `canvas` directly.
+ */
 export interface Layer extends LayerDef {
+  /** The flattened result of `subs`. Read-only for everything but LayerStack. */
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   texture: THREE.CanvasTexture;
   visible: boolean;
+  /** Intensity of the whole category. */
   opacity: number;
+  /** Bottom first. Always at least one. */
+  subs: SubLayer[];
+  /** Index into `subs` of the sheet being painted. */
+  active: number;
+  /** Area of `canvas` waiting to be re-flattened, or null if up to date. */
+  dirty: Rect | null;
 }
+
+/** The sheet painting goes into. */
+export const paintTarget = (l: Layer): SubLayer => l.subs[l.active];
+
+export function newSub(): SubLayer {
+  const [canvas, ctx] = makeCanvas();
+  return { canvas, ctx, visible: true, opacity: 1 };
+}
+
+const FULL: Rect = { x: 0, y: 0, w: TEX_W, h: TEX_H };
+const union = (a: Rect | null, b: Rect): Rect => {
+  if (!a) return { ...b };
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
 
 function makeCanvas(): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -49,6 +91,10 @@ export class LayerStack {
   /** Hide the base image so the plain skin colour shows (skintone previews on a non-uploaded head). */
   baseHidden = false;
 
+  /** The uploaded Sim's eyebrows: shown at the game's eyebrow sort layer, not paintable. */
+  browsTexture: THREE.Texture = rawTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1));
+  hasBrows = false;
+
   /** Skintone currently previewed on the head. */
   skin = DEFAULT_SKIN;
 
@@ -58,7 +104,7 @@ export class LayerStack {
     this.layers = LAYER_DEFS.map((def) => {
       const [canvas, ctx] = makeCanvas();
       const texture = rawTexture(new THREE.CanvasTexture(canvas)) as THREE.CanvasTexture;
-      return { ...def, canvas, ctx, texture, visible: true, opacity: 1 };
+      return { ...def, canvas, ctx, texture, visible: true, opacity: 1, subs: [newSub()], active: 0, dirty: null };
     });
     this.baseTexture = rawTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1));
     this.baseTexture.needsUpdate = true;
@@ -70,9 +116,37 @@ export class LayerStack {
     return layer;
   }
 
-  /** Re-upload a layer (or all layers) to the GPU on the next frame. */
-  markDirty(layer?: Layer): void {
-    for (const l of layer ? [layer] : this.layers) l.texture.needsUpdate = true;
+  /**
+   * Mark (part of) a layer as changed. It's re-flattened and re-uploaded to the
+   * GPU at the next flush(), once per frame, however many brush dabs landed.
+   */
+  markDirty(layer?: Layer, rect?: Rect | null): void {
+    for (const l of layer ? [layer] : this.layers) l.dirty = union(l.dirty, rect ?? FULL);
+  }
+
+  /**
+   * Flatten every changed layer's sub-layers into its canvas. Called each frame,
+   * and before anything reads `layer.canvas` (export, paint checks).
+   * WHY only the dirty rectangle: a brush stroke touches a few hundred pixels
+   * square; re-blending 4 full 1024x2048 sheets per frame would stutter.
+   */
+  flush(): void {
+    for (const l of this.layers) {
+      const r = l.dirty;
+      if (!r) continue;
+      l.dirty = null;
+      const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
+      const w = Math.min(TEX_W, Math.ceil(r.x + r.w)) - x, h = Math.min(TEX_H, Math.ceil(r.y + r.h)) - y;
+      if (w <= 0 || h <= 0) continue;
+      l.ctx.clearRect(x, y, w, h);
+      for (const s of l.subs) {
+        if (!s.visible || s.opacity <= 0) continue;
+        l.ctx.globalAlpha = s.opacity;
+        l.ctx.drawImage(s.canvas, x, y, w, h, x, y, w, h);
+      }
+      l.ctx.globalAlpha = 1;
+      l.texture.needsUpdate = true;
+    }
   }
 
   /** Whether UV v = 0 is the bottom (OBJ) or top (glTF) of the image. See HeadScene.setModel. */
@@ -82,7 +156,7 @@ export class LayerStack {
 
   set flipY(v: boolean) {
     this._flipY = v;
-    for (const t of [this.baseTexture, ...this.layers.map((l) => l.texture)]) {
+    for (const t of [this.baseTexture, this.browsTexture, ...this.layers.map((l) => l.texture)]) {
       t.flipY = v;
       t.needsUpdate = true;
     }
@@ -95,6 +169,20 @@ export class LayerStack {
    * ImageBitmap base would render upside-down on OBJ/DAE models (whose UVs
    * need flipY). Canvases honour it.
    */
+  setBrows(image: ImageBitmap | null): void {
+    this.browsTexture.dispose();
+    this.hasBrows = !!image;
+    if (image) {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext('2d')!.drawImage(image, 0, 0); // canvas, not bitmap: see setBase
+      this.browsTexture = rawTexture(new THREE.CanvasTexture(canvas));
+    } else this.browsTexture = rawTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1));
+    this.browsTexture.flipY = this._flipY;
+    this.browsTexture.needsUpdate = true;
+  }
+
   setBase(image: ImageBitmap | HTMLCanvasElement | ImageData): void {
     const canvas = document.createElement('canvas');
     canvas.width = image.width;

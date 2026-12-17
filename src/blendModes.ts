@@ -9,12 +9,11 @@
  *  - Method 0 is EXACT: "as-is, no blending" is plain alpha compositing.
  *  - Methods 1-4 are EMULATIONS built from the documented in-game behaviour,
  *    using the nearest standard blend maths. Their tuning numbers live in
- *    TUNING below, so the calibration screenshots can correct them later.
+ *    TUNING below, tuned by comparing exports with the game.
  *
  * Everything works per channel on sRGB values in 0..1:
  *   b = skin underneath, s = painted colour, a = painted alpha.
- * The same maths exists twice (TS for the calibration page, GLSL for the
- * head preview) and both read TUNING, so they can't drift apart.
+ * The maths runs in the head's shader (BLEND_GLSL) with TUNING baked in.
  */
 
 export type CompositionMethod = 0 | 1 | 2 | 3 | 4;
@@ -69,7 +68,7 @@ export const BLEND_MODES: BlendMode[] = [
 
 export const blendMode = (m: CompositionMethod) => BLEND_MODES[m];
 
-/** Emulation knobs. Adjust these from calibration screenshots. */
+/** Emulation knobs. Adjust these by comparing exports with the game. */
 export const TUNING = {
   /** 1: how much the ink multiplies into the skin vs. keeps its own colour. */
   tattooSink: 0.55,
@@ -83,31 +82,7 @@ export const TUNING = {
   lipCover: 0.6,
 };
 
-// ---- TypeScript version -------------------------------------------------------
-const softLightD = (b: number) => (b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b));
-const softLight = (b: number, s: number) => (s <= 0.5 ? b - (1 - 2 * s) * b * (1 - b) : b + (2 * s - 1) * (softLightD(b) - b));
-const mix = (x: number, y: number, t: number) => x + (y - x) * t;
-
-/** Composite one channel. Returns the new skin value. */
-export function blendChannel(m: CompositionMethod, b: number, s: number, a: number): number {
-  const T = TUNING;
-  switch (m) {
-    case 0:
-      return mix(b, s, a);
-    case 1:
-      return mix(b, mix(s, b * s, T.tattooSink), a);
-    case 2:
-      return mix(b, mix(softLight(b, s), s, T.softKeep), Math.pow(a, T.softFade));
-    case 3:
-      return mix(b, b * s, a); // multiply: white = no change, dark = shading
-    case 4:
-      // In game this follows the paint's alpha but comes out sheer even when
-      // fully painted (checked in game: as see-through as blend 2 or more).
-      return mix(b, s, T.lipCover * Math.pow(a, T.lipFade));
-  }
-}
-
-// ---- GLSL version (same maths, same TUNING) --------------------------------------
+// ---- Shader version (reads TUNING) ----------------------------------------------
 const f = (n: number) => n.toFixed(4);
 export const BLEND_GLSL = /* glsl */ `
 vec3 softLightD(vec3 b) { return mix(((16.0 * b - 12.0) * b + 4.0) * b, sqrt(b), step(0.25, b)); }

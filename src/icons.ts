@@ -58,6 +58,7 @@ export const ICONS = {
   ),
   flask: svg('<path d="M9 3h6"/><path d="M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7.5 15h9"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  dropper: svg('<path d="m14.5 6.5 3 3"/><path d="M16.8 4.2a2.1 2.1 0 0 1 3 3l-1.6 1.6-3-3 1.6-1.6Z"/><path d="M15.2 8.8 7 17l-3 1 1-3 8.2-8.2"/>'),
   blend: svg('<circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5" opacity=".55"/><path d="M12 7.6v8.8" stroke-dasharray="1.5 2"/>'),
   flip: svg('<path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/>'),
   help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>'),

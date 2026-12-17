@@ -43,5 +43,7 @@ if (process.env.DUMP) {
   await fs.writeFile('public/local/test-sim.obj', toObj(r.meshes));
   await fs.writeFile('public/local/test-report.json', JSON.stringify(r.report));
   writePng('public/local/test-sim.png', r.skin!);
+  if (r.brows) writePng('public/local/test-sim_brows.png', r.brows);
+  console.log('brows', r.brows ? `${r.brows.width}x${r.brows.height}` : 'none');
   console.log('dumped', process.env.DUMP);
 }

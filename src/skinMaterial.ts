@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import type { LayerStack } from './layers';
 import { BLEND_GLSL } from './blendModes';
 import { hexToRgb01 } from './skintone';
+import { slotsFor } from './pack/makeup';
+
+/** Every eyebrow in the game and CC uses sort layer 7000 (tools/browSurvey.ts). */
+const BROWS_SORT_LAYER = 7000;
 
 /**
  * A normal lit MeshStandardMaterial whose albedo is replaced by our own layer
@@ -14,6 +18,8 @@ export function createSkinMaterial(stack: LayerStack): { material: THREE.MeshSta
     uSkin: { value: vec(stack.skin) },
     uBase: { value: stack.baseTexture },
     uHasBase: { value: 0 },
+    uBrows: { value: stack.browsTexture },
+    uHasBrows: { value: 0 },
   };
   stack.layers.forEach((l, i) => {
     uniforms[`uL${i}`] = { value: l.texture };
@@ -24,11 +30,19 @@ export function createSkinMaterial(stack: LayerStack): { material: THREE.MeshSta
   // Setting `map` only makes Three define USE_MAP and pass the vMapUv varying.
   const material = new THREE.MeshStandardMaterial({ map: stack.layers[0].texture, roughness: 0.75, metalness: 0 });
 
+  /**
+   * Draw in the game's order: each part's sort layer, low to high (ties keep
+   * the layer list's order). So eyeshadow 5200 < liner 5300 < lipstick 5500 <
+   * blush 5600 < the Sim's brows 7000 < face paint 7500, as in CAS.
+   */
+  const keyed: { d: number | 'brows'; sort: number }[] = stack.layers.map((l, i) => ({ d: i, sort: slotsFor(l.id)[0]?.sortLayer ?? 0 }));
+  keyed.push({ d: 'brows', sort: BROWS_SORT_LAYER });
+  const drawOrder = keyed.sort((a, b) => a.sort - b.sort).map((k) => k.d);
+
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    const n = stack.layers.length;
     const decls = [
-      'uniform vec3 uSkin; uniform sampler2D uBase; uniform float uHasBase;',
+      'uniform vec3 uSkin; uniform sampler2D uBase; uniform float uHasBase; uniform sampler2D uBrows; uniform float uHasBrows;',
       ...stack.layers.map((_, i) => `uniform sampler2D uL${i}; uniform float uO${i}; uniform float uM${i};`),
       BLEND_GLSL,
       /* glsl */ `
@@ -39,7 +53,11 @@ export function createSkinMaterial(stack: LayerStack): { material: THREE.MeshSta
       'vec3 col = uSkin;',
       'vec4 bt = texture2D(uBase, vMapUv);',
       'col = mix(col, bt.rgb, bt.a * uHasBase);',
-      ...Array.from({ length: n }, (_, i) => `col = blendLayer(col, texture2D(uL${i}, vMapUv), uO${i}, uM${i});`),
+      ...drawOrder.map((d) =>
+        d === 'brows'
+          ? 'col = blendLayer(col, texture2D(uBrows, vMapUv), uHasBrows, 0.0);'
+          : `col = blendLayer(col, texture2D(uL${d}, vMapUv), uO${d}, uM${d});`,
+      ),
       'diffuseColor.rgb *= srgbToLinear(col);',
     ].join('\n');
 
@@ -53,6 +71,8 @@ export function createSkinMaterial(stack: LayerStack): { material: THREE.MeshSta
     uniforms.uSkin.value.set(...hexToRgb01(stack.skin));
     uniforms.uBase.value = stack.baseTexture;
     uniforms.uHasBase.value = stack.hasBase && !stack.baseHidden ? 1 : 0;
+    uniforms.uBrows.value = stack.browsTexture;
+    uniforms.uHasBrows.value = stack.hasBrows ? 1 : 0;
     stack.layers.forEach((l, i) => {
       uniforms[`uO${i}`].value = l.visible ? l.opacity : 0;
       uniforms[`uM${i}`].value = l.method;

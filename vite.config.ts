@@ -15,7 +15,6 @@ const dropLocalFolder = (): Plugin => ({
   },
 });
 
-// Two pages: the painter (index.html) and the blend calibration tool (calibrate.html).
 export default defineConfig({
   // Relative asset paths: the built dist/ folder works from any host or sub-path
   // (e.g. GitHub Pages at /repo-name/), not just a domain's root.
@@ -24,11 +23,5 @@ export default defineConfig({
   build: {
     // three.js alone is ~600 KB, so one ~850 KB app script is expected.
     chunkSizeWarningLimit: 1000,
-    rollupOptions: {
-      input: {
-        main: resolve(import.meta.dirname, 'index.html'),
-        calibrate: resolve(import.meta.dirname, 'calibrate.html'),
-      },
-    },
   },
 });

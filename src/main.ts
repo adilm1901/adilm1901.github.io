@@ -1,13 +1,14 @@
 import './style.css';
 import { beautyMark, blendDab, DirtyRect, scatter, stamp } from './brush';
-import { BLEND_MODES, blendMode, type CompositionMethod } from './blendModes';
-import { LAYER_DEFS, TEX_H, TEX_W, type Tool } from './config';
+import { BLEND_MODES, type CompositionMethod } from './blendModes';
+import { TEX_H, TEX_W, type Tool } from './config';
 import { clearStartingHead, fromStored, loadLocalBaseHead, loadStartingHead, saveStartingHead, toStored } from './modelStore';
 import { History } from './history';
 import { ICONS, type IconName } from './icons';
-import { LayerStack, type Layer } from './layers';
+import { LayerStack, MAX_SUBS, newSub, type Layer, type SubLayer } from './layers';
 import { Painter } from './painter';
-import { loadRecent, PALETTES, pushRecent } from './palettes';
+import { addCustom, CUSTOM_MAX, loadCustom, loadRecent, PALETTES, pushRecent, removeCustom } from './palettes';
+import { ColourMixer } from './colourPicker';
 import { HeadScene } from './scene';
 import { createSkinMaterial } from './skinMaterial';
 import { renderReport, setupRipper } from './ripperUI';
@@ -151,6 +152,7 @@ function refreshRail(): void {
 
 /** Cheap "does this layer have any paint?" check for the rail's paint-pot dots. */
 function refreshPaintDot(layer: Layer): void {
+  stack.flush();
   const d = layer.ctx.getImageData(0, 0, TEX_W, TEX_H).data;
   let painted = false;
   for (let i = 3; i < d.length; i += 64) if (d[i]) { painted = true; break; }
@@ -165,37 +167,114 @@ function refreshLayerCard(): void {
   $('layerVis').innerHTML = ICONS[layer.visible ? 'eye' : 'eyeOff'];
   setSlider('layerOpacity', layer.opacity);
   renderBlendPicker();
+  renderSubs();
 }
 
-/**
- * "In-game blend" picker: the CAS CompositionMethod this layer exports with,
- * named by its in-game effect. Defaults to what EA uses for that category.
- */
+/** Blend dropdown: the in-game CompositionMethod this category exports with, by name. */
 function renderBlendPicker(): void {
   const layer = painter.activeLayer;
-  const mode = blendMode(layer.method);
-  const recommended = LAYER_DEFS.find((d) => d.id === layer.id)!.method;
-  $('blendName').textContent = mode.name;
-  $('blendMethod').textContent = `m${mode.method}`;
-  $('blendEffect').textContent = mode.effect;
-  $('blendOptions').replaceChildren(
-    ...BLEND_MODES.map((m) => {
-      const b = document.createElement('button');
-      b.className = 'bp-opt';
-      b.classList.toggle('on', m.method === layer.method);
-      const tags = [
-        m.method === recommended ? '<span class="tag-rec">Recommended</span>' : '',
-        m.exact ? '<span class="tag-exact">Exact</span>' : '<span class="tag-emu" title="Preview is an approximation of the game">Approx.</span>',
-      ].join('');
-      b.innerHTML = `<span class="bp-tags">${tags}</span><b>${m.name}</b> <span class="method">m${m.method}</span><small>${m.usedFor}</small>`;
-      b.onclick = () => {
-        layer.method = m.method as CompositionMethod;
-        renderBlendPicker();
-      };
-      return b;
-    }),
-  );
+  const sel = $<HTMLSelectElement>('blendSelect');
+  sel.replaceChildren(...BLEND_MODES.map((m) => new Option(m.name, String(m.method), false, m.method === layer.method)));
 }
+$<HTMLSelectElement>('blendSelect').onchange = (e) => {
+  painter.activeLayer.method = +(e.target as HTMLSelectElement).value as CompositionMethod;
+};
+
+// ---- Sub-layers: up to 4 sheets per category, flattened before blending -------------
+const subState = (l: Layer) => ({ subs: [...l.subs], active: l.active });
+
+/** Apply a sub-layer list change with undo, then redraw. */
+function changeSubs(edit: (l: Layer) => void): void {
+  const layer = painter.activeLayer;
+  const before = subState(layer);
+  edit(layer);
+  history.list(layer, before);
+  stack.markDirty(layer);
+  refreshPaintDot(layer);
+  renderSubs();
+}
+
+/** A fresh sheet holding `subs` drawn as they look now (opacity baked in, hidden ones skipped). */
+function flattened(subs: SubLayer[]): SubLayer {
+  const out = newSub();
+  for (const s of subs) {
+    if (!s.visible || s.opacity <= 0) continue;
+    out.ctx.globalAlpha = s.opacity;
+    out.ctx.drawImage(s.canvas, 0, 0);
+  }
+  out.ctx.globalAlpha = 1;
+  return out;
+}
+
+function renderSubs(): void {
+  const layer = painter.activeLayer;
+  const n = layer.subs.length;
+  const rows = layer.subs.map((sub, i) => {
+    const li = document.createElement('li');
+    li.className = 'sub-row';
+    li.classList.toggle('on', i === layer.active);
+    li.classList.toggle('off', !sub.visible);
+    li.onclick = () => {
+      layer.active = i;
+      renderSubs();
+    };
+    const eye = document.createElement('button');
+    eye.className = 'icon-btn small';
+    eye.title = sub.visible ? 'Hide this layer' : 'Show this layer';
+    eye.innerHTML = ICONS[sub.visible ? 'eye' : 'eyeOff'];
+    eye.onclick = (e) => {
+      e.stopPropagation();
+      sub.visible = !sub.visible;
+      stack.markDirty(layer);
+      renderSubs();
+    };
+    const name = Object.assign(document.createElement('span'), { className: 'sub-name', textContent: `Layer ${i + 1}` });
+    const range = Object.assign(document.createElement('input'), { type: 'range', className: 'cute-range', min: '0', max: '1', step: '0.01', value: String(sub.opacity), title: 'Layer opacity' });
+    const pct = Object.assign(document.createElement('output'), { textContent: `${Math.round(sub.opacity * 100)}%` });
+    range.style.setProperty('--p', `${sub.opacity * 100}%`);
+    range.onclick = (e) => e.stopPropagation();
+    range.oninput = () => {
+      sub.opacity = +range.value;
+      range.style.setProperty('--p', `${sub.opacity * 100}%`);
+      pct.textContent = `${Math.round(sub.opacity * 100)}%`;
+      stack.markDirty(layer);
+    };
+    li.append(eye, name, range, pct);
+    return li;
+  });
+  $('subList').replaceChildren(...rows.reverse()); // top layer first, like the rail
+  $<HTMLButtonElement>('subAdd').disabled = n >= MAX_SUBS;
+  $<HTMLButtonElement>('subMergeDown').disabled = layer.active === 0;
+  $<HTMLButtonElement>('subMergeAll').disabled = n < 2;
+  $<HTMLButtonElement>('subDelete').disabled = n < 2;
+}
+
+$('subAdd').onclick = () =>
+  changeSubs((l) => {
+    if (l.subs.length >= MAX_SUBS) return;
+    l.subs.splice(l.active + 1, 0, newSub());
+    l.active++;
+  });
+$('subDelete').onclick = () =>
+  changeSubs((l) => {
+    if (l.subs.length < 2) return;
+    l.subs.splice(l.active, 1);
+    l.active = Math.max(0, l.active - 1);
+  });
+$('subMergeDown').onclick = () =>
+  changeSubs((l) => {
+    if (l.active === 0) return;
+    // A new sheet, so undo can put the two originals back untouched.
+    l.subs.splice(l.active - 1, 2, flattened(l.subs.slice(l.active - 1, l.active + 1)));
+    l.active--;
+  });
+$('subMergeAll').onclick = () =>
+  changeSubs((l) => {
+    // Hidden layers aren't part of what you see, so they're kept, not merged.
+    const hidden = l.subs.filter((s) => !s.visible);
+    l.subs = [flattened(l.subs), ...hidden];
+    l.active = 0;
+  });
 
 function selectLayer(layer: Layer): void {
   layerColor[painter.activeLayer.id] = painter.brush.color;
@@ -218,7 +297,7 @@ $<HTMLInputElement>('layerOpacity').addEventListener('input', (e) => {
 let paletteId = 'classic';
 
 function renderPalette(): void {
-  const tabs = [...PALETTES.map((p) => ({ id: p.id, name: p.name })), { id: 'recent', name: 'Recent' }];
+  const tabs = [...PALETTES.map((p) => ({ id: p.id, name: p.name })), { id: 'recent', name: 'Recent' }, { id: 'custom', name: 'Custom' }];
   $('paletteTabs').replaceChildren(
     ...tabs.map((t) => {
       const b = Object.assign(document.createElement('button'), { textContent: t.name });
@@ -231,10 +310,12 @@ function renderPalette(): void {
       return b;
     }),
   );
-  const colors = paletteId === 'recent' ? loadRecent() : PALETTES.find((p) => p.id === paletteId)!.colors;
+  const custom = paletteId === 'custom';
+  const colors = paletteId === 'recent' ? loadRecent() : custom ? loadCustom() : PALETTES.find((p) => p.id === paletteId)!.colors;
   const grid = $('swatchGrid');
   if (!colors.length) {
-    grid.replaceChildren(Object.assign(document.createElement('span'), { className: 'empty', textContent: 'Colours you paint with show up here.' }));
+    const msg = custom ? `Mix a colour below and press “Save to Custom” (up to ${CUSTOM_MAX}).` : 'Colours you paint with show up here.';
+    grid.replaceChildren(Object.assign(document.createElement('span'), { className: 'empty', textContent: msg }));
     return;
   }
   grid.replaceChildren(
@@ -246,21 +327,88 @@ function renderPalette(): void {
       b.dataset.hex = hex.toLowerCase();
       b.classList.toggle('on', hex.toLowerCase() === painter.brush.color.toLowerCase());
       b.onclick = () => setColor(hex);
+      if (custom) {
+        const x = Object.assign(document.createElement('span'), { className: 'sw-x', textContent: '×', title: 'Remove from Custom' });
+        x.onclick = (e) => {
+          e.stopPropagation();
+          removeCustom(hex);
+          renderPalette();
+        };
+        b.append(x);
+      }
       return b;
     }),
   );
 }
 
+// ---- Colour mixer, Save to Custom, dropper --------------------------------------
+const mixer = new ColourMixer($('mixer'), (hex) => setColor(hex));
+const mixNote = (msg: string) => ($('mixerNote').textContent = msg);
+$('mixToggle').onclick = () => {
+  const open = $('mixer').hidden;
+  $('mixer').hidden = !open;
+  $('mixToggle').setAttribute('aria-expanded', String(open));
+  mixNote('');
+};
+$('saveCustom').onclick = () => {
+  const hex = painter.brush.color.toLowerCase();
+  if (loadCustom().includes(hex)) mixNote('Already in Custom.');
+  else if (!addCustom(hex)) return mixNote(`Custom is full (${CUSTOM_MAX}). Hover a colour there and press × to make room.`);
+  else mixNote('Saved to Custom.');
+  paletteId = 'custom';
+  renderPalette();
+};
+
+/**
+ * Dropper: the next click on the head takes the colour you see there
+ * (lighting included). Rendering and reading the pixel in the same task means
+ * the frame is still in the buffer without slowing every frame down.
+ */
+let dropping = false;
+function setDropping(on: boolean): void {
+  dropping = on;
+  $('dropper').classList.toggle('on', on);
+  canvas.classList.toggle('dropping', on);
+}
+function colourAt(clientX: number, clientY: number): string | null {
+  const r = view.renderer;
+  const rect = r.domElement.getBoundingClientRect();
+  if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+  r.render(view.scene, view.camera);
+  const gl = r.getContext();
+  const dpr = r.getPixelRatio();
+  const px = new Uint8Array(4);
+  gl.readPixels(Math.floor((clientX - rect.left) * dpr), Math.floor((rect.bottom - clientY) * dpr), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  if (px[3] < 128) return null; // background, not the head
+  return '#' + [px[0], px[1], px[2]].map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+$('dropper').onclick = () => setDropping(!dropping);
+// Capture phase, so the click that picks a colour never reaches the painter.
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!dropping || e.target !== canvas) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const hex = colourAt(e.clientX, e.clientY);
+    if (hex) setColor(hex);
+    setDropping(false);
+  },
+  true,
+);
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && dropping) setDropping(false);
+});
+
 function setColor(hex: string, remember = true): void {
   painter.brush.color = hex;
-  $<HTMLInputElement>('color').value = hex;
-  $('colorHex').textContent = hex.toUpperCase();
+  mixer.set(hex);
+  $('colorChip').style.background = hex;
   $$<HTMLButtonElement>('.sw').forEach((b) => b.classList.toggle('on', b.dataset.hex === hex.toLowerCase()));
   if (remember) layerColor[painter.activeLayer.id] = hex;
   refreshRail();
   drawBrushPreview();
 }
-$<HTMLInputElement>('color').addEventListener('input', (e) => setColor((e.target as HTMLInputElement).value));
 
 // "Recent" fills from colours actually used in a stroke, not every swatch you hover over.
 canvas.addEventListener('pointerup', () => {
@@ -438,6 +586,17 @@ $('welcomeSkip').onclick = () => {
 };
 $('welcomeRip').onclick = () => $('openRipper').click();
 
+// Header "Load Sim" menu: the folder flow first, a mesh file as the fallback.
+const loadMenu = $<HTMLDetailsElement>('loadMenu');
+$('loadSim').onclick = () => {
+  loadMenu.open = false;
+  $('openRipper').click();
+};
+$('model').addEventListener('change', () => (loadMenu.open = false));
+document.addEventListener('pointerdown', (e) => {
+  if (loadMenu.open && !loadMenu.contains(e.target as Node)) loadMenu.open = false;
+});
+
 function renderParts(): void {
   const parts = view.parts;
   const multi = parts.length > 1;
@@ -514,6 +673,7 @@ const touched = (layer: Layer | null) => {
   if (!layer) return;
   stack.markDirty(layer);
   refreshPaintDot(layer);
+  if (layer === painter.activeLayer) renderSubs();
 };
 const undo = () => touched(history.undo());
 const redo = () => touched(history.redo());
@@ -537,8 +697,9 @@ window.addEventListener('keydown', (e) => {
     redo();
   } else if (k === 'e') setErase(!painter.brush.erase);
   else if (k === 'm') setMirror(!painter.mirror);
+  else if (k === 'i') setDropping(!dropping);
   else if (k === '[' || k === ']') {
-    painter.brush.size = Math.min(120, Math.max(1, painter.brush.size + (k === ']' ? 2 : -2)));
+    painter.brush.size = Math.min(50, Math.max(1, painter.brush.size + (k === ']' ? 1 : -1)));
     setSlider('size', painter.brush.size);
     drawBrushPreview();
   }
@@ -631,6 +792,7 @@ setMirror(true);
 new ResizeObserver(drawBrushPreview).observe($('brushPreview'));
 
 view.renderer.setAnimationLoop(() => {
+  stack.flush();
   skin.sync();
   updateCursor();
   view.render();

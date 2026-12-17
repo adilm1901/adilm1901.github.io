@@ -74,6 +74,8 @@ export interface RipResult {
   details: Img | null;
   /** The Sim's eye colour texture (iris + sclera), laid over the finished skin. */
   eyes: Img | null;
+  /** The Sim's eyebrows, drawn as their own layer at the eyebrow sort layer. */
+  brows: Img | null;
   age: number;
   gender: number;
   report: RipReport;
@@ -117,6 +119,7 @@ function ageKey(sim: SaveSim): string {
 }
 
 const EYE_COLOR = 35;
+const EYEBROWS = 34;
 
 function rigName(sim: SaveSim): string {
   if (sim.age === 0x80 || sim.age === 0x1) return 'iuRig';
@@ -326,6 +329,22 @@ export async function ripHead(g: GameFiles, sim: SaveSim, onStep?: (msg: string)
     } else notes.push("The Sim's eye colour wasn't found, so the eyes show the skin's default eyes.");
   }
 
+  // Eyebrows (body type 34): each swatch is its own coloured texture. Kept
+  // apart from the skin so the painter can draw them above the makeup that
+  // sits under brows in game, and below face paint.
+  let brows: Img | null = null;
+  const browPart = outfit.parts.find((p) => p.bodyType === EYEBROWS);
+  if (browPart) {
+    const bf = await g.read(T.CASP, browPart.id);
+    const bc = bf ? parseCasp(bf.data) : null;
+    const tex = bc?.links[bc.textureIndex];
+    const img = tex ? await readImage(g, tex.instance) : null;
+    if (img) {
+      brows = img.img;
+      credit('Eyebrows', bc!.name, bf!);
+    } else notes.push("The Sim's eyebrows weren't found, so the head has none.");
+  }
+
   const built = await buildSkin(g, sim.skinTone, sim.skinToneShift, details, sim.age, sim.gender, eyes);
   credits.push(...built.credits);
   notes.push(...built.notes);
@@ -347,6 +366,7 @@ export async function ripHead(g: GameFiles, sim: SaveSim, onStep?: (msg: string)
     skinTone,
     details,
     eyes,
+    brows,
     age: sim.age,
     gender: sim.gender,
     report: {
