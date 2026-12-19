@@ -30,6 +30,12 @@ for (const sv of process.env.DUMP ? [] : saves) {
       const r = await ripHead(g, sim);
       console.log('   tone', sim.skinTone, 'shift', sim.skinToneShift.toFixed(4), 'group', (await import('../src/ripper/tones')).groupOf((await import('../src/ripper/formats')).parseTone((await g.read(0x0354796a, sim.skinTone))?.data ?? new Uint8Array(64)).tags));
       if (process.env.TIME) { const t0 = performance.now(); await buildSkin(g, sim.skinTone, 0.03, r.details, r.age, r.gender); console.log('   rebuild ms', Math.round(performance.now() - t0)); }
+      if (process.env.LASHES) {
+        const L = r.lashLine;
+        const span = (pts: NonNullable<typeof L>['left']) => (pts.length ? `x ${pts[0].p[0].toFixed(3)}→${pts.at(-1)!.p[0].toFixed(3)} y ${Math.min(...pts.map((p) => p.p[1])).toFixed(3)}–${Math.max(...pts.map((p) => p.p[1])).toFixed(3)}` : 'none');
+        console.log('   lashes', L ? `${L.gender} L ${span(L.left)} | R ${span(L.right)}` : 'NOT FOUND');
+        continue;
+      }
       console.log('   ok', simName(sim), r.meshes[0].positions.length / 3, 'verts', 'tone', r.report.skintone ? r.report.skintone.source : 'MISSING', `sculpts ${r.report.sculpts.applied}/${r.report.sculpts.total}`, `sliders ${r.report.sliders.applied}/${r.report.sliders.total}`, r.report.notes.join(' | '), '\n      credits:', r.report.credits.filter((c) => c.what !== 'Skintone').map((c) => `${c.what}=${c.source}`).join('; '));
     } catch (e) { console.log('   FAIL', simName(sim), (e as Error).message); }
   }
@@ -44,6 +50,12 @@ if (process.env.DUMP) {
   await fs.writeFile('public/local/test-report.json', JSON.stringify(r.report));
   writePng('public/local/test-sim.png', r.skin!);
   if (r.brows) writePng('public/local/test-sim_brows.png', r.brows);
+  if (r.lashLine) await fs.writeFile('public/local/test-sim_lashline.json', JSON.stringify(r.lashLine));
+  for (const side of ['left', 'right'] as const) {
+    const L = r.lashLine?.[side] ?? [];
+    const f = (i: number) => L[i] ? L[i].p.map((x) => x.toFixed(3)).join(',') + ' n ' + L[i].n.map((x) => x.toFixed(2)).join(',') + ' bones ' + L[i].bones.map(([h, w]) => h.toString(16) + ':' + w.toFixed(2)).join(' ') : '-';
+    console.log('lash', side, L.length, 'first', f(0), '| mid', f(24), '| last', f(L.length - 1));
+  }
   console.log('brows', r.brows ? `${r.brows.width}x${r.brows.height}` : 'none');
   console.log('dumped', process.env.DUMP);
 }

@@ -1,0 +1,33 @@
+// Lash export test: build a lash set on the dumped Sim, then read every resource back with the ripper's readers.
+import { readFile, writeFile } from 'node:fs/promises';
+import type { LashLine } from '../src/ripper/lashLine';
+import { LASH_DEFAULTS, type Lash } from '../src/lashes/lashGeometry';
+import { lashResources } from '../src/lashes/lashExport';
+import { parseGeom } from '../src/ripper/formats';
+import { decodeRLE2 } from '../src/ripper/textures';
+import { readCasp, CASP_TYPE } from '../src/pack/casp';
+import { writePackage } from '../src/pack/dbpf';
+import { Package } from '../src/ripper/dbpf';
+import { nodeSource } from './nodeSource';
+const line = JSON.parse(await readFile('public/local/test-sim_lashline.json', 'utf8')) as LashLine;
+const lashes: Lash[] = [];
+let id = 1;
+for (const side of ['left', 'right'] as const) for (let i = 0; i < 14; i++) lashes.push({ id: id++, side, t: 0.04 + i * 0.07, ...LASH_DEFAULTS, preset: (['single', 'dual', 'triple'] as const)[i % 3], color: i < 10 ? '#1a1414' : '#6a2a8a' });
+const res = lashResources({ name: 'Test set', creator: 'Tester', line, lashes });
+for (const r of res) console.log(r.type.toString(16).padStart(8, '0'), r.group.toString(16), r.instance, r.data.length, 'B');
+const geomRes = res.find((r) => r.type === 0x015a1849)!;
+const g = parseGeom(geomRes.data);
+const n = g.positions.length / 3;
+let maxIdx = 0; for (const i of g.indices) maxIdx = Math.max(maxIdx, i);
+let badW = 0; for (let v = 0; v < n; v++) { let s = 0; for (let k = 0; k < 4; k++) s += g.boneWeight![v * 4 + k]; if (Math.abs(s - 1) > 0.01) badW++; }
+let u = [1, 1, 0, 0]; for (let i = 0; i < g.uvs.length; i += 2) u = [Math.min(u[0], g.uvs[i]), Math.min(u[1], g.uvs[i + 1]), Math.max(u[2], g.uvs[i]), Math.max(u[3], g.uvs[i + 1])];
+console.log('GEOM v', g.version, 'shader', g.shader.toString(16), 'verts', n, 'tris', g.indices.length / 3, 'max index', maxIdx, 'bones', g.boneHashes.map((h) => h.toString(16)).join(','), 'bad weight sums', badW, 'uv0 box', u.map((x) => x.toFixed(4)).join(','), 'tags', [...new Set(g.tags)].length);
+const tex = decodeRLE2(res.find((r) => r.type === 0x3453cf95)!.data);
+const px = (x: number, y: number) => [...tex.rgba.subarray((y * 1024 + x) * 4, (y * 1024 + x) * 4 + 4)];
+console.log('texture', tex.width, tex.height, 'strip0 centre', px(512 + 8, 190), 'strip1 centre', px(512 + 24, 190), 'outside', px(100, 100));
+const c = readCasp(res.find((r) => r.type === CASP_TYPE)!.data);
+console.log('CASP', c.name, 'bt', c.bodyType, 'ageGender', c.ageGender.toString(16), 'sortLayer', c.sortLayer, 'lods', JSON.stringify(c.lods), 'tex', c.textureIndex, 'region', c.regionMapIndex, 'links', c.links.map((l) => l.type.toString(16)).join(','));
+const pkg = await writePackage(res);
+await writeFile('public/local/test-lashes.package', pkg);
+const back = await Package.open(await nodeSource('public/local/test-lashes.package'));
+console.log('package entries', back.entries.length, 'size', pkg.length);

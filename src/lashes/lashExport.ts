@@ -1,0 +1,242 @@
+/**
+ * Lashes → a Sims 4 eye accessory (body type 11, "Glasses", where CC lashes go).
+ *
+ * Resources, mirroring how CC lashes and EA glasses are built:
+ *   - GEOM: the lash ribbons on the unmorphed head, SimGlass shader, each
+ *     vertex weighted to the eyelid bones like the lid point it grows from
+ *     (so lashes blink and follow eye sliders) and sharing that point's
+ *     displacement-map UV and tag (so face sculpts carry them along).
+ *   - RLE2 texture: the full 1024×2048 CAS texture, transparent except the
+ *     glasses region (x 512–768, y 128–256), where each lash colour gets a
+ *     16-px strip with soft edges. Ribbons' UVs point at their colour's strip.
+ *   - Region map: "eyes" region, this mesh.
+ *   - CASP: glasses slot, sort layer 17100 (as CC lashes), LOD 0 only.
+ * The material's own texture slots point at EA textures by ID (nothing of
+ * EA's is copied); in CAS the part's texture replaces the diffuse anyway.
+ */
+import { fnv32, fnv64 } from '../ripper/bytes';
+import type { LashLine } from '../ripper/lashLine';
+import type { Img } from '../ripper/textures';
+import { CASP_TYPE, writeCasp, type CaspFull } from '../pack/casp';
+import type { Resource } from '../pack/dbpf';
+import { GEOM_TYPE, SIM_GLASS, simGlassParams, writeGeom } from '../pack/geom';
+import { THUMB_TYPE } from '../pack/makeup';
+import { encodeRLE2, RLE2_TYPE } from '../pack/rle2';
+import { buildLashes, type Lash } from './lashGeometry';
+
+const CC_GROUP = 0x80000000;
+const REGION_MAP_TYPE = 0xac16fbec;
+const DST_TYPE = 0x00b2d882;
+/** EA SimGlass glasses' diffuse/alpha and specular textures (yuAcc_GlassesWrap). */
+const EA_DIFFUSE = 'e09b88ab57e65082';
+const EA_SPECULAR = '580f8249e2b740e1';
+const LASH_SORT_LAYER = 17100;
+const FLAGS = 0x28; // show in CAS; never randomly on townies
+const TEEN_TO_ELDER = 0x78;
+const GENDER = { female: 0x2000, male: 0x1000 };
+
+/** The glasses region of the CAS texture, in pixels of the 1024×2048 texture. */
+const TEX_W = 1024, TEX_H = 2048;
+const REGION = { x: 512, y: 128, w: 256, h: 128 };
+const STRIP = 16;
+export const MAX_LASH_COLOURS = REGION.w / STRIP;
+
+function newId(seed: string): string {
+  const h = fnv64(`${seed}:${Date.now()}:${Math.random()}`);
+  return (parseInt(h[0], 16) | 8).toString(16) + h.slice(1);
+}
+
+/** One soft-edged strip per colour: opaque in the middle, fading over the outer pixels like a round hair. */
+function lashTexture(colours: string[]): Img {
+  const rgba = new Uint8ClampedArray(TEX_W * TEX_H * 4);
+  colours.forEach((hex, i) => {
+    const c = parseInt(hex.slice(1), 16);
+    const rgb = [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+    for (let x = 1; x < STRIP - 1; x++) {
+      const edge = Math.min(x - 0.5, STRIP - 1.5 - x); // px from the strip edge
+      const a = Math.round(255 * Math.min(1, edge / 3));
+      for (let y = REGION.y; y < REGION.y + REGION.h; y++) {
+        const o = (y * TEX_W + REGION.x + i * STRIP + x) * 4;
+        rgba.set([rgb[0], rgb[1], rgb[2], a], o);
+      }
+    }
+  });
+  return { width: TEX_W, height: TEX_H, rgba };
+}
+
+/** Region map: one entry, region 0 (eyes), pointing at the mesh. */
+function regionMap(self: string, geom: { type: number; group: number; instance: string }): Uint8Array {
+  const b = new Uint8Array(81);
+  const v = new DataView(b.buffer);
+  let o = 0;
+  const u32 = (x: number) => (v.setUint32(o, x >>> 0, true), (o += 4));
+  const id = (hex: string) => (u32(parseInt(hex.slice(8), 16)), u32(parseInt(hex.slice(0, 8), 16)));
+  [3, 1, 0, 0, 1].forEach(u32); // context version, 1 public key, 0 external, 0 delayed, 1 object
+  id(self);
+  u32(REGION_MAP_TYPE);
+  u32(CC_GROUP);
+  u32(44); // the object starts after this header…
+  u32(37); // …and is 37 bytes
+  u32(1); // version
+  u32(1); // entries
+  u32(0); // region: eyes
+  u32(0); // layer (f32 0)
+  b[o++] = 0; // not a replacement
+  u32(1); // one mesh
+  id(geom.instance);
+  u32(geom.type);
+  u32(geom.group);
+  return b;
+}
+
+export interface LashExport {
+  name: string;
+  creator: string;
+  line: LashLine;
+  lashes: Lash[];
+  /** JPEG+alpha swatch thumbnail. */
+  thumbnail?: Uint8Array;
+}
+
+export function lashResources(x: LashExport): Resource[] {
+  const m = buildLashes(x.line, x.lashes, true);
+  if (!m.indices.length) throw new Error('No lashes to export');
+  if (m.colours.length > MAX_LASH_COLOURS) throw new Error(`Lashes can use up to ${MAX_LASH_COLOURS} colours`);
+  const partId = newId(`${x.creator}:lashes:${x.name}`);
+  const geomKey = { type: GEOM_TYPE, group: CC_GROUP, instance: newId(`${partId}:geom`) };
+  const textureId = newId(`${partId}:texture`);
+  const regionId = geomKey.instance;
+
+  // Per-vertex game data from the lash-line point each strand grows from.
+  const n = m.positions.length / 3;
+  const bones: number[] = [];
+  const boneIdx = new Uint8Array(n * 4), boneWeight = new Uint8Array(n * 4);
+  const uv0 = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), tags = new Uint32Array(n);
+  for (let v = 0; v < n; v++) {
+    const src = x.line[m.source[v].side][m.source[v].point];
+    const ws = src.bones.slice(0, 4);
+    const total = ws.reduce((s, [, w]) => s + w, 0) || 1;
+    let left = 255;
+    ws.forEach(([hash, w], k) => {
+      let bi = bones.indexOf(hash);
+      if (bi < 0) bi = bones.push(hash) - 1;
+      const q = k === ws.length - 1 ? left : Math.round((w / total) * 255);
+      left -= q;
+      boneIdx[v * 4 + k] = bi;
+      boneWeight[v * 4 + k] = q;
+    });
+    if (!ws.length) {
+      // No lid data: follow the head.
+      let bi = bones.indexOf(fnv32('b__Head__') >>> 0);
+      if (bi < 0) bi = bones.push(fnv32('b__Head__') >>> 0) - 1;
+      boneIdx[v * 4] = bi;
+      boneWeight[v * 4] = 255;
+    }
+    // Texture: the vertex's colour strip, across = u, root→tip = down the strip.
+    const ci = m.colourIndex[v];
+    uv0[v * 2] = (REGION.x + ci * STRIP + 2 + m.uvs[v * 2] * (STRIP - 4)) / TEX_W;
+    uv0[v * 2 + 1] = (REGION.y + 4 + m.uvs[v * 2 + 1] * (REGION.h - 8)) / TEX_H;
+    uv1[v * 2] = src.uv1[0];
+    uv1[v * 2 + 1] = src.uv1[1];
+    tags[v] = src.tag;
+  }
+
+  const geom = writeGeom({
+    self: geomKey,
+    shader: SIM_GLASS,
+    params: simGlassParams(),
+    textures: [
+      { type: DST_TYPE, group: 0, instance: EA_DIFFUSE },
+      { type: DST_TYPE, group: 0, instance: EA_SPECULAR },
+    ],
+    positions: m.positions,
+    normals: m.normals,
+    uv0,
+    uv1,
+    tags,
+    boneIdx,
+    boneWeight,
+    tangents: m.tangents,
+    indices: m.indices,
+    bones,
+  });
+
+  const main = m.colours[0];
+  const colour = (0xff000000 | parseInt(main.slice(1), 16)) >>> 0;
+  const safe = (s: string) => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'Lashes';
+  const casp: CaspFull = {
+    version: 46,
+    presetCount: 0,
+    name: `${safe(x.creator)}_${x.line.gender === 'male' ? 'ym' : 'yf'}Acc_Lashes_${safe(x.name)}`,
+    sortPriority: 0,
+    swatchOrder: 0,
+    outfitId: parseInt(textureId.slice(8), 16) >>> 0,
+    materialHash: 0x811c9dc5,
+    paramFlags: FLAGS,
+    paramFlags2: 0,
+    layerId: 0,
+    excludePartFlags: ['0'.repeat(16), '0'.repeat(16)],
+    excludeModifierRegionFlags: '0'.repeat(16),
+    tags: [],
+    price: 0,
+    titleKey: 0,
+    descKey: 0,
+    createDescKey: 0,
+    textureSpace: 0,
+    bodyType: 11,
+    bodySubType: 0,
+    ageGender: TEEN_TO_ELDER | GENDER[x.line.gender ?? 'female'],
+    species: 1,
+    packId: 0,
+    packFlags: 0,
+    reserved9: new Uint8Array(9),
+    unused2: 0,
+    unused3: 0,
+    colours: [colour],
+    buffResKey: 0,
+    swatchIndex: 0,
+    voiceEffect: '0'.repeat(16),
+    materials: [0, 0, 0],
+    occultBits: 0,
+    unknown1: '0'.repeat(16),
+    oppositeGenderPart: '0'.repeat(16),
+    fallbackPart: '0'.repeat(16),
+    opacity: { min: 0.2, step: 0.05 },
+    hue: { min: -0.5, max: 0.5, step: 0.05 },
+    saturation: { min: -0.5, max: 0.5, step: 0.05 },
+    brightness: { min: -0.5, max: 0.5, step: 0.05 },
+    unknown2: new Uint8Array(0),
+    nakedKey: 0,
+    parentKey: 0,
+    sortLayer: LASH_SORT_LAYER,
+    lods: [{ lod: 0, unused: 16, assets: [[0, 8192, 0x8000]], indexes: [1] }],
+    slotKeys: new Uint8Array(2),
+    textureIndex: 2,
+    shadowIndex: 0,
+    compositionMethod: 0,
+    regionMapIndex: 3,
+    overrides: [],
+    normalMapIndex: 0,
+    specularIndex: 0,
+    uvOverride: 0,
+    emissionIndex: 0,
+    reserved: 0,
+    reserved2: 0,
+    reserved3: 0,
+    links: [
+      { type: 0, group: 0, instance: '0'.repeat(16) },
+      geomKey,
+      { type: RLE2_TYPE, group: CC_GROUP, instance: textureId },
+      { type: REGION_MAP_TYPE, group: CC_GROUP, instance: regionId },
+    ],
+  };
+
+  const out: Resource[] = [
+    { type: CASP_TYPE, group: CC_GROUP, instance: partId, data: writeCasp(casp) },
+    { ...geomKey, data: geom },
+    { type: RLE2_TYPE, group: CC_GROUP, instance: textureId, data: encodeRLE2(lashTexture(m.colours)) },
+    { type: REGION_MAP_TYPE, group: CC_GROUP, instance: regionId, data: regionMap(regionId, geomKey) },
+  ];
+  if (x.thumbnail) for (const group of [0x2, 0x102]) out.push({ type: THUMB_TYPE, group, instance: partId, data: x.thumbnail });
+  return out;
+}

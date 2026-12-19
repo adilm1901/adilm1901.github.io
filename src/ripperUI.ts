@@ -218,6 +218,7 @@ export function setupRipper(onRipped: (files: File[], report: RipReport, kit: Sk
         const png = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PNG encode failed'))), 'image/png'));
         out.push(new File([png], `${base}_skin.png`, { type: 'image/png' }));
       }
+      if (result.lashLine) out.push(new File([JSON.stringify(result.lashLine)], `${base}_lashline.json`, { type: 'application/json' }));
       if (result.brows) {
         const c = document.createElement('canvas');
         c.width = result.brows.width;

@@ -8,6 +8,8 @@ import { ICONS, type IconName } from './icons';
 import { LayerStack, MAX_SUBS, newSub, type Layer, type SubLayer } from './layers';
 import { Painter } from './painter';
 import { addCustom, CUSTOM_MAX, loadCustom, loadRecent, PALETTES, pushRecent, removeCustom } from './palettes';
+import { LashMode } from './lashes/lashMode';
+import { LASH_DEFAULTS } from './lashes/lashGeometry';
 import { ColourMixer } from './colourPicker';
 import { HeadScene } from './scene';
 import { createSkinMaterial } from './skinMaterial';
@@ -142,9 +144,10 @@ for (const { id, label } of RAIL) {
 }
 
 function refreshRail(): void {
-  $$<HTMLButtonElement>('.cat').forEach((b) => {
+  $('lashCat').classList.toggle('active', lashMode.active);
+  $$<HTMLButtonElement>('.cat[data-layer]').forEach((b) => {
     const layer = stack.get(b.dataset.layer!);
-    b.classList.toggle('active', layer === painter.activeLayer);
+    b.classList.toggle('active', layer === painter.activeLayer && !lashMode.active);
     b.classList.toggle('hidden-layer', !layer.visible);
     b.querySelector<HTMLElement>('.dot')!.style.background = layerColor[layer.id];
   });
@@ -277,6 +280,7 @@ $('subMergeAll').onclick = () =>
   });
 
 function selectLayer(layer: Layer): void {
+  if (lashMode.active) setLashMode(false);
   layerColor[painter.activeLayer.id] = painter.brush.color;
   painter.activeLayer = layer;
   setTool(layer.tool);
@@ -341,6 +345,34 @@ function renderPalette(): void {
   );
 }
 
+// ---- Lash tech mode --------------------------------------------------------------
+const lashMode = new LashMode(
+  view,
+  canvas,
+  () => painter.brush.color,
+  () => painter.mirror,
+  () => $('lashCat').classList.toggle('has-paint', lashMode?.lashes.length > 0),
+);
+let colourBeforeLashes: string | null = null;
+function setLashMode(on: boolean): void {
+  lashMode.setActive(on);
+  document.body.classList.toggle('lash-mode', on);
+  updateCursor();
+  $('lashCard').hidden = !on;
+  $('layerCard').hidden = on;
+  $('brushCard').hidden = on;
+  if (on) {
+    // Lashes start black-brown; your makeup colour comes back when you leave.
+    colourBeforeLashes = painter.brush.color;
+    setColor(LASH_DEFAULTS.color, false);
+  } else if (colourBeforeLashes) {
+    setColor(colourBeforeLashes, false);
+    colourBeforeLashes = null;
+  }
+  refreshRail();
+}
+$('lashCat').onclick = () => setLashMode(!lashMode.active);
+
 // ---- Colour mixer, Save to Custom, dropper --------------------------------------
 const mixer = new ColourMixer($('mixer'), (hex) => setColor(hex));
 const mixNote = (msg: string) => ($('mixerNote').textContent = msg);
@@ -402,6 +434,10 @@ window.addEventListener('keydown', (e) => {
 
 function setColor(hex: string, remember = true): void {
   painter.brush.color = hex;
+  if (lashMode.active) {
+    lashMode.colourChanged(hex);
+    remember = false; // lash colours aren't a makeup layer's colour
+  }
   mixer.set(hex);
   $('colorChip').style.background = hex;
   $$<HTMLButtonElement>('.sw').forEach((b) => b.classList.toggle('on', b.dataset.hex === hex.toLowerCase()));
@@ -499,7 +535,7 @@ window.addEventListener('pointerup', (e) => {
 
 function updateCursor(): void {
   const ring = $('cursor');
-  const r = hover && !rightDown ? painter.brushScreenRadius(hover.x, hover.y) : null;
+  const r = hover && !rightDown && !lashMode.active ? painter.brushScreenRadius(hover.x, hover.y) : null;
   canvas.classList.toggle('over-head', r !== null);
   if (r === null || !hover) return void (ring.style.display = 'none');
   const box = canvas.getBoundingClientRect();
@@ -688,6 +724,8 @@ window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement && !['range', 'checkbox', 'color'].includes(e.target.type)) return;
   if (document.querySelector('dialog[open]')) return;
   const k = e.key.toLowerCase();
+  // Lash mode only shares Mirror and the dropper with painting.
+  if (lashMode.active && k !== 'm' && k !== 'i') return;
   if ((e.ctrlKey || e.metaKey) && k === 'z') {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -751,8 +789,8 @@ async function useRip(files: File[], report: RipReport, kit?: SkinKit): Promise<
   $('toneHint').textContent = "Your Sim's skintone and brightness. Pick another to rebuild the skin from your game files.";
 }
 setupRipper(useRip);
-Object.assign((window as unknown as { app: object }).app, { useRip });
-setupExport(stack, view, skin.sync);
+Object.assign((window as unknown as { app: object }).app, { useRip, lashMode });
+setupExport(stack, view, skin.sync, () => ({ line: view.lashLine, lashes: lashMode.lashes }));
 
 // ---- Start-up --------------------------------------------------------------------------
 renderPalette();
@@ -794,6 +832,7 @@ new ResizeObserver(drawBrushPreview).observe($('brushPreview'));
 view.renderer.setAnimationLoop(() => {
   stack.flush();
   skin.sync();
+  lashMode.sync();
   updateCursor();
   view.render();
 });

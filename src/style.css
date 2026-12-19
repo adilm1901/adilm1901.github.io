@@ -393,3 +393,13 @@ dialog.exporter { width: min(600px, 94vw); }
 .sw { position: relative; }
 .sw-x { position: absolute; top: -5px; right: -5px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 11px; line-height: 16px; text-align: center; opacity: 0; transition: opacity 0.12s; }
 .sw:hover .sw-x { opacity: 1; }
+
+/* ---------- Lash tech ---------- */
+.rail .cat#lashCat { margin-top: 2px; }
+.lash-hint { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
+.lash-hint.warn { color: #8a5a00; background: #fff1cc; padding: 8px 10px; border-radius: 12px; }
+.lash-card .seg { margin-bottom: 8px; }
+#viewport canvas.lashing { cursor: pointer !important; }
+.lash-card .slider-row output { white-space: nowrap; min-width: 48px; }
+/* Painting actions don't apply to lashes; Mirror does (it places matching clusters). */
+body.lash-mode #undo, body.lash-mode #redo, body.lash-mode #erase, body.lash-mode #clear { display: none; }

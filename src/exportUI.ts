@@ -7,9 +7,27 @@
 import { blendMode } from './blendModes';
 import { exportAll, hasPaint } from './export';
 import type { Layer, LayerStack } from './layers';
-import { buildPackage, finishesFor, slotsFor, swatchColour, type ExportItem, type Finish, type Slot } from './pack/makeup';
+import { finishesFor, slotsFor, swatchColour, type ExportItem, type Finish, type Slot } from './pack/makeup';
 import { encodeThumbnail, THUMB_H, THUMB_W } from './pack/thumbnail';
-import type { HeadScene } from './scene';
+import { HeadScene } from './scene';
+import { Vector3 } from 'three';
+import { writePackage, type Resource } from './pack/dbpf';
+import { itemResources } from './pack/makeup';
+import { lashResources, MAX_LASH_COLOURS } from './lashes/lashExport';
+import type { Lash } from './lashes/lashGeometry';
+import type { LashLine } from './ripper/lashLine';
+
+/** What the export needs from lash mode. */
+export interface LashSource {
+  line: LashLine | null;
+  lashes: Lash[];
+}
+
+interface LashRow {
+  on: boolean;
+  name: string;
+  thumb: ImageData;
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const CREATOR_KEY = 'makeup.creator';
@@ -26,7 +44,7 @@ interface Row {
   thumb: ImageData;
 }
 
-export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void): void {
+export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void, lashSource: () => LashSource): void {
   const dialog = $<HTMLDialogElement>('exportDialog');
   const list = $('expList');
   const creator = $<HTMLInputElement>('expCreator');
@@ -38,13 +56,14 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
   creator.value = localStorage.getItem(CREATOR_KEY) ?? '';
   creator.oninput = () => localStorage.setItem(CREATOR_KEY, creator.value.trim());
   let rows: Row[] = [];
+  let lashRow: LashRow | null = null;
 
-  /** The head with only `layer` showing, at 2× thumbnail size, scaled down for smooth edges. */
-  function renderThumb(layer: Layer): ImageData {
+  /** The head with only `layer` showing (null = no makeup, for lashes), at 2× thumbnail size, scaled down for smooth edges. */
+  function renderThumb(layer: Layer | null): ImageData {
     const shown = stack.layers.map((l) => l.visible);
     stack.layers.forEach((l) => (l.visible = l === layer));
     sync();
-    const big = view.snapshot(THUMB_W * 2, THUMB_H * 2, VIEW_FOR[layer.id] ?? 'face');
+    const big = view.snapshot(THUMB_W * 2, THUMB_H * 2, layer ? (VIEW_FOR[layer.id] ?? 'face') : lashCamera());
     stack.layers.forEach((l, i) => (l.visible = shown[i]));
     sync();
     const src = document.createElement('canvas');
@@ -60,10 +79,58 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
     return ctx.getImageData(0, 0, THUMB_W, THUMB_H);
   }
 
+  /** Three-quarter close-up of the Sim's left eye: lashes read best in profile. */
+  function lashCamera(): { pos: readonly number[]; target: readonly number[] } {
+    const line = lashSource().line;
+    const root = view.model;
+    if (!line || !root) return HeadScene.VIEWS.eyes;
+    root.updateMatrixWorld(true);
+    const mid = line.left[Math.floor(line.left.length / 2)].p;
+    const t = root.localToWorld(new Vector3(mid[0], mid[1], mid[2])).add(new Vector3(-0.02, 0.03, 0));
+    return { pos: [t.x + 0.6, t.y + 0.08, t.z + 0.8], target: [t.x, t.y, t.z] };
+  }
+
+  function thumbImg(thumb: ImageData, alt: string): HTMLImageElement {
+    const c = document.createElement('canvas');
+    c.width = THUMB_W;
+    c.height = THUMB_H;
+    c.getContext('2d')!.putImageData(thumb, 0, 0);
+    return Object.assign(document.createElement('img'), { src: c.toDataURL(), alt });
+  }
+
+  function lashItem(r: LashRow): HTMLLIElement {
+    const li = document.createElement('li');
+    li.className = 'exp-item';
+    li.classList.toggle('off', !r.on);
+    const tick = Object.assign(document.createElement('input'), { type: 'checkbox', checked: r.on, title: 'Include the lashes' });
+    tick.onchange = () => {
+      r.on = tick.checked;
+      render();
+    };
+    const fields = document.createElement('div');
+    fields.className = 'fields';
+    const row1 = document.createElement('div');
+    row1.className = 'row';
+    const name = Object.assign(document.createElement('input'), { type: 'text', value: r.name, maxLength: 40, placeholder: 'Item name' });
+    name.oninput = () => (r.name = name.value);
+    row1.append(name);
+    const { lashes, line } = lashSource();
+    const colours = [...new Set(lashes.map((l) => l.color))];
+    const info = document.createElement('div');
+    info.className = 'row';
+    info.innerHTML = '<span class="sw"></span><small></small>';
+    (info.firstElementChild as HTMLElement).style.background = colours[0];
+    info.lastElementChild!.textContent = `${lashes.length} lash clusters · ${colours.length} colour${colours.length > 1 ? 's' : ''} · CAS: Accessories › Glasses (${line?.gender === 'male' ? 'masculine' : 'feminine'} frame, teen to elder)`;
+    fields.append(row1, info);
+    li.append(tick, thumbImg(r.thumb, 'Lashes thumbnail'), fields);
+    return li;
+  }
+
   function render(): void {
-    $('expEmpty').hidden = rows.length > 0;
-    go.disabled = !rows.some((r) => r.on);
+    $('expEmpty').hidden = rows.length > 0 || !!lashRow;
+    go.disabled = !rows.some((r) => r.on) && !lashRow?.on;
     list.replaceChildren(
+      ...(lashRow ? [lashItem(lashRow)] : []),
       ...rows.map((r) => {
         const li = document.createElement('li');
         li.className = 'exp-item';
@@ -75,11 +142,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
           render();
         };
 
-        const c = document.createElement('canvas');
-        c.width = THUMB_W;
-        c.height = THUMB_H;
-        c.getContext('2d')!.putImageData(r.thumb, 0, 0);
-        const img = Object.assign(document.createElement('img'), { src: c.toDataURL(), alt: `${r.layer.name} thumbnail` });
+        const img = thumbImg(r.thumb, `${r.layer.name} thumbnail`);
 
         const fields = document.createElement('div');
         fields.className = 'fields';
@@ -142,13 +205,16 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
         const slot = slotsFor(layer.id)[0];
         return { layer, on: true, name: layer.name, slot, finish: finishesFor(slot)[0], thumb: renderThumb(layer) };
       });
+    const lash = lashSource();
+    lashRow = lash.line && lash.lashes.length ? { on: true, name: lashRow?.name ?? 'Lashes', thumb: renderThumb(null) } : null;
     render();
     dialog.showModal();
   };
 
   go.onclick = async () => {
     const chosen = rows.filter((r) => r.on);
-    if (!chosen.length) return;
+    const withLashes = !!lashRow?.on;
+    if (!chosen.length && !withLashes) return;
     const who = creator.value.trim() || 'MakeupPainter';
     go.disabled = true;
     try {
@@ -166,10 +232,18 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
           thumbnail: await encodeThumbnail(r.thumb),
         });
       }
-      const pkg = await buildPackage(items, who);
+      const resources: Resource[] = items.flatMap((i) => itemResources(i, who));
+      if (withLashes && lashRow) {
+        const { line, lashes } = lashSource();
+        if (new Set(lashes.map((l) => l.color)).size > MAX_LASH_COLOURS) throw new Error(`lashes can use up to ${MAX_LASH_COLOURS} colours in one item`);
+        resources.push(...lashResources({ name: lashRow.name.trim() || 'Lashes', creator: who, line: line!, lashes, thumbnail: await encodeThumbnail(lashRow.thumb) }));
+      }
+      const pkg = await writePackage(resources);
+      const count = items.length + (withLashes ? 1 : 0);
       const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-      download(new Blob([pkg as BlobPart], { type: 'application/octet-stream' }), `${who.replace(/[^\w-]+/g, '_')}_Makeup_${stamp}.package`);
-      say(`Done: ${items.length} item${items.length > 1 ? 's' : ''} in one package (${Math.round(pkg.length / 1024)} KB). Put it in your Mods folder.`);
+      const kind = items.length ? 'Makeup' : 'Lashes';
+      download(new Blob([pkg as BlobPart], { type: 'application/octet-stream' }), `${who.replace(/[^\w-]+/g, '_')}_${kind}_${stamp}.package`);
+      say(`Done: ${count} item${count > 1 ? 's' : ''} in one package (${Math.round(pkg.length / 1024)} KB). Put it in your Mods folder.`);
     } catch (e) {
       say(`Couldn't build the package: ${(e as Error).message}`, true);
     } finally {

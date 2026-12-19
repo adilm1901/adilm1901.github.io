@@ -1,3 +1,4 @@
+import type { LashLine } from './ripper/lashLine';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -74,6 +75,11 @@ export class HeadScene {
     lips: { pos: [0, -0.42, 2.3], target: [0, -0.42, 0.4] },
   } as const;
 
+  /** Fly the camera to look straight at `target` (world space) from `distance` in front. */
+  flyTo(target: THREE.Vector3, distance: number): void {
+    this.flight = { pos: target.clone().add(new THREE.Vector3(0, 0.05, distance)), target: target.clone() };
+  }
+
   focus(view: keyof typeof HeadScene.VIEWS): void {
     const v = HeadScene.VIEWS[view];
     this.flight = { pos: new THREE.Vector3(...v.pos), target: new THREE.Vector3(...v.target) };
@@ -84,11 +90,11 @@ export class HeadScene {
    * transparent background, `width`×`height` RGBA, top row first. The live
    * camera is put back afterwards.
    */
-  snapshot(width: number, height: number, view: keyof typeof HeadScene.VIEWS): ImageData {
+  snapshot(width: number, height: number, view: keyof typeof HeadScene.VIEWS | { pos: readonly number[]; target: readonly number[] }): ImageData {
     const target = new THREE.WebGLRenderTarget(width, height, { samples: 4 });
     target.texture.colorSpace = THREE.SRGBColorSpace;
     const saved = { pos: this.camera.position.clone(), target: this.controls.target.clone(), aspect: this.camera.aspect, zoom: this.camera.zoom };
-    const v = HeadScene.VIEWS[view];
+    const v = typeof view === 'string' ? HeadScene.VIEWS[view] : view;
     this.camera.position.set(v.pos[0], v.pos[1], v.pos[2]);
     this.camera.lookAt(v.target[0], v.target[1], v.target[2]);
     this.camera.aspect = width / height;
@@ -147,6 +153,12 @@ export class HeadScene {
   /** The part the camera frames and the head is normalised to (null = whole model). */
   focusPart: ModelPart | null = null;
   private root: THREE.Object3D | null = null;
+  /** The loaded model (lash meshes attach here so they share its transform). */
+  get model(): THREE.Object3D | null {
+    return this.root;
+  }
+  /** Upper lash lines of an uploaded Sim ("<name>_lashline.json"), else null. */
+  lashLine: LashLine | null = null;
   private flipped = false;
 
   /**
@@ -229,6 +241,7 @@ export class HeadScene {
     const model = files.find((f) => /\.(obj|dae|glb|gltf)$/i.test(f.name));
     // An uploaded Sim's eyebrows come as "<name>_brows.png": their own layer, not the skin.
     const brows = files.find((f) => /_brows\.png$/i.test(f.name));
+    const lashFile = files.find((f) => /_lashline\.json$/i.test(f.name));
     const image = files.find((f) => f.type.startsWith('image/') && f !== brows);
     if (!model && !image) throw new Error('Pick a .obj, .dae, .glb or .gltf file (and optionally its skin texture).');
     if (model) {
@@ -252,6 +265,7 @@ export class HeadScene {
     if (image) this.stack.setBase(await createImageBitmap(image));
     // A new head without brows (e.g. a mesh file) mustn't keep the last Sim's brows.
     if (model || brows) this.stack.setBrows(brows ? await createImageBitmap(brows) : null);
+    if (model) this.lashLine = lashFile ? (JSON.parse(await lashFile.text()) as LashLine) : null;
   }
 }
 

@@ -3,6 +3,7 @@
  * applied, their composited skin texture, and a report of exactly which
  * skintone/overlay/parts were used and whether each was base game or CC.
  */
+import { findLashLine, type LashLine } from './lashLine';
 import { fnv64, type Key } from './bytes';
 import {
   caspMeshes,
@@ -74,6 +75,8 @@ export interface RipResult {
   details: Img | null;
   /** The Sim's eye colour texture (iris + sclera), laid over the finished skin. */
   eyes: Img | null;
+  /** Upper lash lines for lash mode, or null if the eyelids weren't found. */
+  lashLine: LashLine | null;
   /** The Sim's eyebrows, drawn as their own layer at the eyebrow sort layer. */
   brows: Img | null;
   age: number;
@@ -360,8 +363,13 @@ export async function ripHead(g: GameFiles, sim: SaveSim, onStep?: (msg: string)
     uvs: geom.uvs,
     indices: geom.indices,
   }));
+  // Where lashes go: each upper eyelid's edge, with the lid's rig data (see lashLine.ts).
+  const lashLine = findLashLine(geoms.map(({ geom }, i) => ({ geom, rest: rest[i], normals: meshes[i].normals })));
+  if (lashLine) lashLine.gender = sim.gender === FEMALE ? 'female' : 'male';
+  if (!lashLine) notes.push("Couldn't find the eyelid edges, so lash mode isn't available for this Sim.");
   return {
     meshes,
+    lashLine,
     skin,
     skinTone,
     details,
