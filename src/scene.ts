@@ -9,6 +9,15 @@ import type { LayerStack } from './layers';
 /** Render layer for on-screen helpers (previews, highlights): shown live, left out of snapshots. */
 export const HELPER_LAYER = 1;
 
+/** Head lighting. brightness 1 = paint facing you shows as its own colour. */
+export interface Lighting {
+  brightness: number;
+  /** 0 = flat, even light; 1 = all from the lamp, so the sides fall dark. */
+  shadows: number;
+  /** 0 = white light; 1 = strongly golden. */
+  warmth: number;
+}
+
 /**
  * Renderer, camera, controls and the paintable head.
  *
@@ -52,8 +61,8 @@ export class HeadScene {
     container.addEventListener('wheel', () => this.repivot(), { capture: true, passive: true });
     this.camera.layers.enable(HELPER_LAYER);
 
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8fb8b4', 1.7));
-    const key = new THREE.DirectionalLight('#ffffff', 1.4);
+    this.scene.add(this.fill);
+    const key = this.key;
     key.position.set(1, 1.5, 3);
     this.camera.add(key); // light follows the camera so the painted side is always lit
     this.scene.add(this.camera);
@@ -63,6 +72,23 @@ export class HeadScene {
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
+  }
+
+  private readonly fill = new THREE.HemisphereLight('#ffffff', '#c4c4c4', 1);
+  private readonly key = new THREE.DirectionalLight('#ffffff', 1);
+
+  /**
+   * Lights add up to `brightness` on skin facing the camera. A matte surface
+   * reflects colour × light / π, hence the π; the other two numbers are how
+   * much of each light reaches a surface facing the camera (sky/ground
+   * average, and the lamp's angle).
+   */
+  setLighting({ brightness, shadows, warmth }: Lighting): void {
+    const FILL_FRONT = 0.776, KEY_FRONT = 0.857;
+    this.fill.intensity = (Math.PI * brightness * (1 - shadows)) / FILL_FRONT;
+    this.key.intensity = (Math.PI * brightness * shadows) / KEY_FRONT;
+    for (const l of [this.fill, this.key]) l.color.setRGB(1 + 0.2 * warmth, 1, 1 - 0.5 * warmth, THREE.LinearSRGBColorSpace);
+    this.fill.groundColor.copy(this.fill.color).multiplyScalar(0.552);
   }
 
   /** Whether a left-drag moves the view (true) or is left to the brush. Set before each press. */

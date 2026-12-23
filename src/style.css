@@ -411,3 +411,15 @@ dialog.exporter { width: min(600px, 94vw); }
 .lash-card .slider-row output { white-space: nowrap; min-width: 48px; }
 /* Eraser and Clear are for paint; undo, redo and Mirror work on lashes too. */
 body.lash-mode #erase, body.lash-mode #clear { display: none; }
+
+/* Try on installed CC */
+.cc-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#ccStatus.bad { color: var(--danger, #c0392b); font-weight: 700; }
+#ccTabs { margin: 6px 0; }
+.cc-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; border-radius: 12px; background: #f4fbfa; }
+.cc-list li { padding: 8px 10px; font-size: 13px; border-bottom: 1px solid #e3f1ef; }
+.cc-list b, .cc-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-list small { color: var(--ink-soft); font-size: 11px; }
+.cc-swatches { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.cc-swatches button { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(29, 66, 86, 0.2); cursor: pointer; padding: 0; }
+.cc-swatches button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--teal); }

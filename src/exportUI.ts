@@ -62,10 +62,12 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
   /** The head with only `layer` showing (null = no makeup, for lashes), at 2× thumbnail size, scaled down for smooth edges. */
   function renderThumb(layer: Layer | null): ImageData {
     const shown = stack.layers.map((l) => l.visible);
+    stack.previewsOff = true;
     stack.layers.forEach((l) => (l.visible = l === layer));
     sync();
     const big = view.snapshot(THUMB_W * 2, THUMB_H * 2, layer ? (VIEW_FOR[layer.id] ?? 'face') : lashCamera());
     stack.layers.forEach((l, i) => (l.visible = shown[i]));
+    stack.previewsOff = false;
     sync();
     const src = document.createElement('canvas');
     src.width = big.width;

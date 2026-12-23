@@ -1,4 +1,6 @@
 import './style.css';
+import { setupCcPanel } from './ccPanel';
+import { setupLighting } from './lighting';
 import { beautyMark, blendDab, DirtyRect, scatter, stamp } from './brush';
 import { BLEND_MODES, type CompositionMethod } from './blendModes';
 import { TEX_H, TEX_W, type Tool } from './config';
@@ -807,7 +809,9 @@ async function useRip(files: File[], report: RipReport, kit?: SkinKit): Promise<
   skintones.showSim(kit.toneId, kit.shift);
   $('toneHint').textContent = "Your Sim's skintone and brightness. Pick another to rebuild the skin from your game files.";
 }
-setupRipper(useRip);
+const { openMods } = setupRipper(useRip);
+setupCcPanel(stack, openMods);
+setupLighting(view);
 Object.assign((window as unknown as { app: object }).app, { useRip, lashMode });
 setupExport(stack, view, skin.sync, () => ({ line: view.lashLine, lashes: lashMode.lashes, rows: lashMode.rows }));
 

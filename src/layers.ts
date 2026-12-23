@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { CompositionMethod } from './blendModes';
+import type { Img } from './ripper/textures';
 import { DEFAULT_SKIN, LAYER_DEFS, TEX_H, TEX_W, type LayerDef, type LayerId } from './config';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -32,6 +34,8 @@ export interface Layer extends LayerDef {
   subs: SubLayer[];
   /** Index into `subs` of the sheet being painted. */
   active: number;
+  /** Installed CC tried on in this category: shown instead of `canvas`, never exported. */
+  preview: { texture: THREE.Texture; method: CompositionMethod } | null;
   /** Area of `canvas` waiting to be re-flattened, or null if up to date. */
   dirty: Rect | null;
 }
@@ -95,6 +99,11 @@ export class LayerStack {
   browsTexture: THREE.Texture = rawTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1));
   hasBrows = false;
 
+  /** Hide tried-on CC for a moment (export thumbnails show only your work). */
+  previewsOff = false;
+  /** Told when painting on a layer takes its tried-on CC off. */
+  onPreviewDropped: ((l: Layer) => void) | null = null;
+
   /** Skintone currently previewed on the head. */
   skin = DEFAULT_SKIN;
 
@@ -104,7 +113,7 @@ export class LayerStack {
     this.layers = LAYER_DEFS.map((def) => {
       const [canvas, ctx] = makeCanvas();
       const texture = rawTexture(new THREE.CanvasTexture(canvas)) as THREE.CanvasTexture;
-      return { ...def, canvas, ctx, texture, visible: true, opacity: 1, subs: [newSub()], active: 0, dirty: null };
+      return { ...def, canvas, ctx, texture, visible: true, opacity: 1, subs: [newSub()], active: 0, preview: null, dirty: null };
     });
     this.baseTexture = rawTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1));
     this.baseTexture.needsUpdate = true;
@@ -121,6 +130,10 @@ export class LayerStack {
    * GPU at the next flush(), once per frame, however many brush dabs landed.
    */
   markDirty(layer?: Layer, rect?: Rect | null): void {
+    if (layer?.preview) {
+      this.setPreview(layer, null);
+      this.onPreviewDropped?.(layer);
+    }
     for (const l of layer ? [layer] : this.layers) l.dirty = union(l.dirty, rect ?? FULL);
   }
 
@@ -156,7 +169,7 @@ export class LayerStack {
 
   set flipY(v: boolean) {
     this._flipY = v;
-    for (const t of [this.baseTexture, this.browsTexture, ...this.layers.map((l) => l.texture)]) {
+    for (const t of [this.baseTexture, this.browsTexture, ...this.layers.flatMap((l) => [l.texture, ...(l.preview ? [l.preview.texture] : [])])]) {
       t.flipY = v;
       t.needsUpdate = true;
     }
@@ -181,6 +194,20 @@ export class LayerStack {
     } else this.browsTexture = rawTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1));
     this.browsTexture.flipY = this._flipY;
     this.browsTexture.needsUpdate = true;
+  }
+
+  /** Wear a CC texture in a category (null = back to your own paint). */
+  setPreview(layer: Layer, img: Img | null, method: CompositionMethod = 0): void {
+    layer.preview?.texture.dispose();
+    layer.preview = null;
+    if (!img) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    canvas.getContext('2d')!.putImageData(new ImageData(img.rgba as Uint8ClampedArray<ArrayBuffer>, img.width, img.height), 0, 0);
+    const texture = rawTexture(new THREE.CanvasTexture(canvas));
+    texture.flipY = this._flipY;
+    layer.preview = { texture, method };
   }
 
   setBase(image: ImageBitmap | HTMLCanvasElement | ImageData): void {

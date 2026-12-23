@@ -20,7 +20,7 @@ import type { Img } from '../ripper/textures';
 import { CASP_TYPE, writeCasp, type CaspFull } from '../pack/casp';
 import type { Resource } from '../pack/dbpf';
 import { GEOM_TYPE, SIM_GLASS, simGlassParams, writeGeom } from '../pack/geom';
-import { THUMB_TYPE } from '../pack/makeup';
+import { colourTag, THUMB_TYPE } from '../pack/makeup';
 import { encodeRLE2, RLE2_TYPE } from '../pack/rle2';
 import { buildLashes, type Lash, type LashRow } from './lashGeometry';
 
@@ -34,6 +34,21 @@ const LASH_SORT_LAYER = 17100;
 const FLAGS = 0x28; // show in CAS; never randomly on townies
 const TEEN_TO_ELDER = 0x78;
 const GENDER = { female: 0x2000, male: 0x1000 };
+
+/**
+ * CAS filter tags [category, value], as on installed CC lashes. WHY they matter:
+ * CAS only lists a part that has tags for the outfit being edited. Every one of
+ * the 1,235 glasses the game lists has them (tools/lashVisibility.ts); without
+ * them the package loads but the item never shows up.
+ */
+const CAS_TAGS = [
+  ...[80, 2054, 77, 78, 2053, 83, 335, 81].map((v) => [70, v]), // outfit types: everyday, formal, …
+  ...[84, 291, 71].map((v) => [68, v]),
+  ...[1530, 1529].map((v) => [111, v]),
+  ...[1310, 2208, 1677, 2279].map((v) => [109, v]),
+  [96, 584],
+  ...[238, 241, 244, 10265, 986, 65598].map((v) => [66, v]),
+].map(([category, value]) => ({ category, value }));
 
 /** The glasses region of the CAS texture, in pixels of the 1024×2048 texture. */
 const TEX_W = 1024, TEX_H = 2048;
@@ -164,13 +179,14 @@ export function lashResources(x: LashExport): Resource[] {
 
   const main = m.colours[0];
   const colour = (0xff000000 | parseInt(main.slice(1), 16)) >>> 0;
+  const tint = colourTag(colour);
   const safe = (s: string) => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'Lashes';
   const casp: CaspFull = {
     version: 46,
     presetCount: 0,
     name: `${safe(x.creator)}_${x.line.gender === 'male' ? 'ym' : 'yf'}Acc_Lashes_${safe(x.name)}`,
-    sortPriority: 0,
-    swatchOrder: 0,
+    sortPriority: 5,
+    swatchOrder: 1,
     outfitId: parseInt(textureId.slice(8), 16) >>> 0,
     materialHash: 0x811c9dc5,
     paramFlags: FLAGS,
@@ -178,7 +194,7 @@ export function lashResources(x: LashExport): Resource[] {
     layerId: 0,
     excludePartFlags: ['0'.repeat(16), '0'.repeat(16)],
     excludeModifierRegionFlags: '0'.repeat(16),
-    tags: [],
+    tags: [...(tint !== undefined ? [{ category: 65, value: tint }] : []), ...CAS_TAGS],
     price: 0,
     titleKey: 0,
     descKey: 0,
@@ -219,7 +235,7 @@ export function lashResources(x: LashExport): Resource[] {
     overrides: [],
     normalMapIndex: 0,
     specularIndex: 0,
-    uvOverride: 0,
+    uvOverride: 11, // the glasses slot, as CC lashes
     emissionIndex: 0,
     reserved: 0,
     reserved2: 0,

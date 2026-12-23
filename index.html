@@ -188,6 +188,31 @@
           <p class="hint" id="toneHint">See how each layer's in-game blend reacts to different skintones.</p>
         </section>
 
+        <section class="card" id="ccCard">
+          <h3>Try on installed CC</h3>
+          <div class="cc-actions">
+            <button class="chip-btn" id="ccMods" title="Reads your Sims 4 folder's Mods. Nothing is changed or uploaded.">Open my Mods</button>
+            <label class="chip-btn" title="Try on one or more .package files">Open a .package<input type="file" id="ccFile" accept=".package" multiple hidden /></label>
+            <button class="link-btn" id="ccOff" hidden>Take it all off</button>
+          </div>
+          <p class="hint" id="ccStatus" aria-live="polite">See makeup and skin details you already have, on this head, as a reference for matching the game.</p>
+          <div id="ccBrowse" hidden>
+            <div class="rip-row"><input type="search" id="ccSearch" placeholder="Search by name or file…" /></div>
+            <div class="tabs" id="ccTabs"></div>
+            <ul class="cc-list" id="ccList"></ul>
+            <p class="hint" id="ccMore"></p>
+          </div>
+        </section>
+
+        <section class="card" id="lightCard">
+          <h3>Lighting</h3>
+          <div class="slider-row" title="100% shows paint facing you as its own colour"><span>Brightness</span><input id="lightBrightness" class="cute-range" type="range" min="0.5" max="2" step="0.05" /><output id="lightBrightnessOut"></output></div>
+          <div class="slider-row" title="How dark the sides of the face get"><span>Shadows</span><input id="lightShadows" class="cute-range" type="range" min="0" max="1" step="0.05" /><output id="lightShadowsOut"></output></div>
+          <div class="slider-row" title="How golden the light is"><span>Warmth</span><input id="lightWarmth" class="cute-range" type="range" min="0" max="1" step="0.05" /><output id="lightWarmthOut"></output></div>
+          <button class="link-btn" id="lightReset" hidden>Back to the default</button>
+          <p class="hint">Only changes this view and your thumbnails, never the exported colours.</p>
+        </section>
+
         <!-- Sim model parts (shown once a multi-part Sim is loaded) -->
         <section class="card" id="partsCard">
           <div class="card-head">

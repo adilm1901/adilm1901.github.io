@@ -57,13 +57,14 @@ function tonesOf(g: GameFiles): Promise<ToneSwatch[]> {
   return p;
 }
 
-export function setupRipper(onRipped: (files: File[], report: RipReport, kit: SkinKit) => Promise<void>): void {
+export function setupRipper(onRipped: (files: File[], report: RipReport, kit: SkinKit) => Promise<void>): { openMods: (say: (m: string) => void) => Promise<GameFiles | null> } {
   const dialog = $<HTMLDialogElement>('ripDialog');
   const progress = $('ripProgress');
   const goBtn = $<HTMLButtonElement>('ripGo');
   const folders: Record<FolderKind, Folder | null> = { game: null, user: null };
   const reconnect: Partial<Record<FolderKind, () => Promise<Folder | null>>> = {};
   let files: GameFiles | null = null;
+  let modsOnly: { folder: Folder; files: GameFiles } | null = null;
   let sims: SaveSim[] = [];
   let chosen: SaveSim | null = null;
   let busy = false;
@@ -96,6 +97,7 @@ export function setupRipper(onRipped: (files: File[], report: RipReport, kit: Sk
     }
     folders[kind] = f;
     files = null; // re-index if folders change
+    modsOnly = null;
     status(kind, `✓ ${label}`, 'ok');
     $('forgetFolders').hidden = false;
     if (folders.game && folders.user) await loadSaves();
@@ -125,7 +127,7 @@ export function setupRipper(onRipped: (files: File[], report: RipReport, kit: Sk
   $('forgetFolders').onclick = async () => {
     await forgetFolders();
     folders.game = folders.user = null;
-    files = null;
+    files = modsOnly = null;
     status('game', 'Forgotten. Choose the game folder again.', '');
     status('user', 'Forgotten. Choose your Sims 4 folder again.', '');
     $('simStep').hidden = true;
@@ -250,6 +252,25 @@ export function setupRipper(onRipped: (files: File[], report: RipReport, kit: Sk
   }
   goBtn.onclick = rip;
 
+  // ---- Mods only, for trying on CC --------------------------------------------------------
+  /** The game + CC index if a Sim was loaded, else just the Mods folder (quicker, and no game folder needed). */
+  async function openMods(tell: (m: string) => void): Promise<GameFiles | null> {
+    if (files) return files;
+    let f = folders.user;
+    if (!f) {
+      if (!canPickFolders()) throw new Error('this browser can only open folders from Load Sim. Use “Open a .package” here instead.');
+      const known = await rememberedFolder('user');
+      f = (known && (await known.reconnect())) ?? (await pickFolder('user'));
+      if (!(await f.has(['Mods']))) throw new Error(`“${f.name}” has no Mods folder. Pick Documents\\Electronic Arts\\The Sims 4.`);
+      if (await isUserFolder(f)) await useFolder('user', f);
+    }
+    if (modsOnly?.folder === f) return modsOnly.files;
+    tell('Finding CC…');
+    const g = await GameFiles.load(await modSources(f), (d, t) => tell(`Opening packages… ${d} / ${t}`));
+    modsOnly = { folder: f, files: g };
+    return g;
+  }
+
   // ---- Opening ---------------------------------------------------------------------------
   $('openRipper').onclick = async () => {
     dialog.showModal();
@@ -267,6 +288,7 @@ export function setupRipper(onRipped: (files: File[], report: RipReport, kit: Sk
       }
     }
   };
+  return { openMods };
 }
 
 /** Small HTML summary of a rip for the Your Sim card. */

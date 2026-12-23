@@ -74,8 +74,10 @@ export function createSkinMaterial(stack: LayerStack): { material: THREE.MeshSta
     uniforms.uBrows.value = stack.browsTexture;
     uniforms.uHasBrows.value = stack.hasBrows ? 1 : 0;
     stack.layers.forEach((l, i) => {
-      uniforms[`uO${i}`].value = l.visible ? l.opacity : 0;
-      uniforms[`uM${i}`].value = l.method;
+      const cc = stack.previewsOff ? null : l.preview;
+      uniforms[`uL${i}`].value = cc ? cc.texture : l.texture;
+      uniforms[`uO${i}`].value = cc ? 1 : l.visible ? l.opacity : 0;
+      uniforms[`uM${i}`].value = cc ? cc.method : l.method;
     });
   };
 

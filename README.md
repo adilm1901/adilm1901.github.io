@@ -19,6 +19,11 @@ then download them as a `.package` of Create-a-Sim custom content.
   thickness (thickest at the base), angle, curl and colour, build up to 5 rows
   at their own heights, and adjust or remove clusters one by one. Mirror works
   on both eyes at once. They export as one eye accessory.
+- **Try on installed CC:** open your Mods folder or a single `.package` and wear
+  its makeup and skin details in the 3D view, with their own in-game blend. A
+  reference only: nothing is copied into your layers or exports.
+- **Lighting:** brightness, shadows and warmth sliders, to match the light you
+  see in game. They never change exported colours.
 - **Move around freely:** drag empty space to move, right-drag to turn around
   whatever you're looking at, scroll to zoom towards the pointer.
 - **Export**: every painted layer becomes its own CAS item in one `.package`,
@@ -104,6 +109,7 @@ when you save one.
 | Lash cluster shapes (fan spread, strand lengths) | `PRESETS` in `src/lashes/lashGeometry.ts` |
 | Lash widths, base length, curl | `TIP_WIDTH`, `ROOT_WIDTH`, `THICK_EXTRA`, `THICK_FADE`, `BASE_LENGTH`, `pitch` in `src/lashes/lashGeometry.ts` |
 | Lash slider ranges | `#lashCard` in `index.html` (row heights: `MAX_HEIGHT` in `src/lashes/lashMode.ts`) |
+| Default lighting | `GAME_LIGHT` in `src/lighting.ts` |
 | Colours, spacing, fonts | `src/style.css` |
 
 The blend maths lives in `BLEND_GLSL` (the head's shader) in

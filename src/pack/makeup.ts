@@ -96,7 +96,7 @@ const COLOUR_LOOKS: Record<string, [number, number, number]> = {
   Color_Black: [20, 20, 20], Color_White: [245, 245, 245], Color_Gray: [128, 128, 128], Color_Burgundy: [110, 20, 40],
   Color_Beige: [215, 185, 150], Color_Gold: [200, 160, 60], Color_Teal: [30, 130, 130], Color_Magenta: [210, 40, 150],
 };
-function colourTag(argb: number): number | undefined {
+export function colourTag(argb: number): number | undefined {
   const c = [(argb >> 16) & 255, (argb >> 8) & 255, argb & 255];
   let best: string | undefined;
   let bestD = Infinity;
