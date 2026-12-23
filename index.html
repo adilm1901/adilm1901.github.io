@@ -61,7 +61,7 @@
           <span class="dock-sep"></span>
           <button id="clear" class="danger" title="Clear this layer"><span data-icon="trash"></span><small>Clear</small></button>
         </div>
-        <p class="controls-hint">Drag to paint · Right-drag to turn · Scroll to zoom</p>
+        <p class="controls-hint" id="controlsHint">Drag on the head to paint · Drag empty space to move · Right-drag to turn · Scroll to zoom</p>
       </main>
 
       <aside class="panel">
@@ -107,20 +107,26 @@
               <span class="tag" id="lashCount">Lash tech</span>
             </div>
           </div>
-          <p class="lash-hint" id="lashHint">Click along an upper lid to place a cluster. Drag a cluster up or down to move it. Mirror places a matching one on the other eye.</p>
+          <div class="seg" id="lashMode">
+            <button data-mode="place" class="on" title="Click the lash line to add clusters">Place</button>
+            <button data-mode="adjust" title="Click a cluster to change it">Adjust</button>
+            <button data-mode="remove" title="Click a cluster to delete it">Remove</button>
+          </div>
+          <p class="lash-hint" id="lashHint"></p>
           <div class="seg" id="lashPreset">
             <button data-preset="single" title="Classic: one lash">Single</button>
             <button data-preset="dual" title="Two lashes fanned from one base">Dual</button>
             <button data-preset="triple" title="Three lashes fanned from one base">Triple</button>
+            <button data-preset="wispy" title="Long and short lashes along a 7 mm base: about 5 cover a lid">Wispy</button>
           </div>
-          <div class="slider-row"><span>Length</span><input id="lashLength" class="cute-range" type="range" min="0.4" max="2" step="0.01" value="1" /><output id="lashLengthOut"></output></div>
-          <div class="slider-row" title="Extra width at the base; less effect towards the tip"><span>Thickness</span><input id="lashThickness" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.4" /><output id="lashThicknessOut"></output></div>
-          <div class="slider-row" title="Lean towards the inner (−) or outer (+) corner"><span>Angle</span><input id="lashAngle" class="cute-range" type="range" min="-45" max="45" step="1" value="0" /><output id="lashAngleOut"></output></div>
-          <div class="slider-row" title="How far the lash curls up"><span>Curl</span><input id="lashCurl" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.5" /><output id="lashCurlOut"></output></div>
-          <div class="slider-row" title="Up or down off the lash line"><span>Height</span><input id="lashLift" class="cute-range" type="range" min="-1" max="1" step="0.01" value="0" /><output id="lashLiftOut"></output></div>
+          <div class="slider-row"><span>Length</span><input id="lashLength" class="cute-range" type="range" min="0.2" max="2.2" step="0.01" value="1" /><output id="lashLengthOut"></output></div>
+          <div class="slider-row" title="Extra width at the base; less effect towards the tip"><span>Thickness</span><input id="lashThickness" class="cute-range" type="range" min="0" max="3" step="0.01" value="0.4" /><output id="lashThicknessOut"></output></div>
+          <div class="slider-row" title="Lean towards the inner (−) or outer (+) corner"><span>Angle</span><input id="lashAngle" class="cute-range" type="range" min="-60" max="60" step="1" value="0" /><output id="lashAngleOut"></output></div>
+          <div class="slider-row" title="How far the lash curls up"><span>Curl</span><input id="lashCurl" class="cute-range" type="range" min="0" max="1.5" step="0.01" value="0.5" /><output id="lashCurlOut"></output></div>
+          <div class="lash-rows-head"><span>Rows</span><button class="mini-btn" id="lashAddRow" title="Add another row of lashes above (up to 5)">Add row</button></div>
+          <ul class="lash-rows" id="lashRows"></ul>
           <div class="sub-actions">
             <button class="mini-btn" id="lashColourAll" title="Give every lash the current colour">Colour all</button>
-            <button class="mini-btn danger" id="lashDelete" title="Delete the selected cluster (Delete key)">Delete</button>
             <button class="mini-btn danger" id="lashClear" title="Remove every lash">Clear all</button>
           </div>
         </section>

@@ -25,7 +25,10 @@ for (const sv of process.env.DUMP ? [] : saves) {
   const save = await readSave(fileSource(sv.file));
   const mine = save.sims.filter((s) => s.custom && isHuman(s) && s.age !== 1);
   console.log(sv.name, save.name, 'all', save.sims.length, 'mine', mine.map((s) => `${simName(s)} [${s.household}]`).join(', '));
-  for (const sim of mine) {
+  for (const [i, sim] of mine.entries()) {
+    // SHARD=0/3: only every third Sim, so several runs can share the work.
+    const [part, parts] = (process.env.SHARD ?? '0/1').split('/').map(Number);
+    if (i % parts !== part) continue;
     try {
       const r = await ripHead(g, sim);
       console.log('   tone', sim.skinTone, 'shift', sim.skinToneShift.toFixed(4), 'group', (await import('../src/ripper/tones')).groupOf((await import('../src/ripper/formats')).parseTone((await g.read(0x0354796a, sim.skinTone))?.data ?? new Uint8Array(64)).tags));
@@ -33,7 +36,9 @@ for (const sv of process.env.DUMP ? [] : saves) {
       if (process.env.LASHES) {
         const L = r.lashLine;
         const span = (pts: NonNullable<typeof L>['left']) => (pts.length ? `x ${pts[0].p[0].toFixed(3)}→${pts.at(-1)!.p[0].toFixed(3)} y ${Math.min(...pts.map((p) => p.p[1])).toFixed(3)}–${Math.max(...pts.map((p) => p.p[1])).toFixed(3)}` : 'none');
-        console.log('   lashes', L ? `${L.gender} L ${span(L.left)} | R ${span(L.right)}` : 'NOT FOUND');
+        // Widest gap between neighbouring lid samples: over ~2 mm means a jump off the lid.
+        const gap = L ? Math.max(...[L.left, L.right].flatMap((pts) => pts.flatMap((p, k) => (k ? p.up!.map((u, h) => Math.hypot(...u.p.map((v, a) => v - pts[k - 1].up![h].p[a]))) : [])))) * 1000 : 0;
+        console.log('   lashes', L ? `${L.gender} L ${span(L.left)} | R ${span(L.right)} | widest lid gap ${gap.toFixed(1)} mm` : 'NOT FOUND');
         continue;
       }
       console.log('   ok', simName(sim), r.meshes[0].positions.length / 3, 'verts', 'tone', r.report.skintone ? r.report.skintone.source : 'MISSING', `sculpts ${r.report.sculpts.applied}/${r.report.sculpts.total}`, `sliders ${r.report.sliders.applied}/${r.report.sliders.total}`, r.report.notes.join(' | '), '\n      credits:', r.report.credits.filter((c) => c.what !== 'Skintone').map((c) => `${c.what}=${c.source}`).join('; '));

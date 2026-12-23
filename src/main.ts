@@ -353,9 +353,13 @@ const lashMode = new LashMode(
   () => painter.mirror,
   () => $('lashCat').classList.toggle('has-paint', lashMode?.lashes.length > 0),
 );
+const PAINT_CONTROLS = $('controlsHint').textContent!;
+const LASH_CONTROLS = 'Click for lashes · Drag to move · Right-drag to turn · Scroll to zoom';
 let colourBeforeLashes: string | null = null;
 function setLashMode(on: boolean): void {
   lashMode.setActive(on);
+  painter.paused = on;
+  $('controlsHint').textContent = on ? LASH_CONTROLS : PAINT_CONTROLS;
   document.body.classList.toggle('lash-mode', on);
   updateCursor();
   $('lashCard').hidden = !on;
@@ -550,7 +554,22 @@ function updateCursor(): void {
 
 // ---- Camera shortcuts -------------------------------------------------------------
 $$<HTMLButtonElement>('.view-chips button').forEach(
-  (b) => (b.onclick = () => view.focus(b.dataset.view as keyof typeof HeadScene.VIEWS)),
+  (b) =>
+    (b.onclick = () => {
+      // An uploaded Sim's eyes have a known place; the preset is only a guess.
+      if (b.dataset.view === 'eyes' && lashMode.available) lashMode.frameEyes();
+      else view.focus(b.dataset.view as keyof typeof HeadScene.VIEWS);
+    }),
+);
+
+// Left-drag: on the head it paints; on empty space, or anywhere in lash mode, it moves the view.
+// Capture phase, so it's decided before the camera controls see the press.
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (e.target === canvas && e.button === 0) view.leftMoves = lashMode.active || !painter.overHead(e.clientX, e.clientY);
+  },
+  true,
 );
 
 // ---- Skintone -----------------------------------------------------------------------
@@ -711,8 +730,8 @@ const touched = (layer: Layer | null) => {
   refreshPaintDot(layer);
   if (layer === painter.activeLayer) renderSubs();
 };
-const undo = () => touched(history.undo());
-const redo = () => touched(history.redo());
+const undo = () => (lashMode.active ? lashMode.undo() : touched(history.undo()));
+const redo = () => (lashMode.active ? lashMode.redo() : touched(history.redo()));
 $('undo').onclick = undo;
 $('redo').onclick = redo;
 $('clear').onclick = () => {
@@ -724,8 +743,8 @@ window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement && !['range', 'checkbox', 'color'].includes(e.target.type)) return;
   if (document.querySelector('dialog[open]')) return;
   const k = e.key.toLowerCase();
-  // Lash mode only shares Mirror and the dropper with painting.
-  if (lashMode.active && k !== 'm' && k !== 'i') return;
+  // Lash mode shares undo, Mirror and the dropper with painting, not the brush keys.
+  if (lashMode.active && !['m', 'i', 'z', 'y'].includes(k)) return;
   if ((e.ctrlKey || e.metaKey) && k === 'z') {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -790,7 +809,7 @@ async function useRip(files: File[], report: RipReport, kit?: SkinKit): Promise<
 }
 setupRipper(useRip);
 Object.assign((window as unknown as { app: object }).app, { useRip, lashMode });
-setupExport(stack, view, skin.sync, () => ({ line: view.lashLine, lashes: lashMode.lashes }));
+setupExport(stack, view, skin.sync, () => ({ line: view.lashLine, lashes: lashMode.lashes, rows: lashMode.rows }));
 
 // ---- Start-up --------------------------------------------------------------------------
 renderPalette();

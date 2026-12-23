@@ -65,6 +65,8 @@ export class Painter {
   /** The smoothed brush position, in client pixels. */
   private smooth = { x: 0, y: 0 };
   activeLayer: Layer;
+  /** Set while another mode (lashes) owns the pointer. */
+  paused = false;
 
   private pointerId: number | null = null;
   private readonly raycaster = new THREE.Raycaster();
@@ -93,7 +95,8 @@ export class Painter {
   }
 
   private onDown = (e: PointerEvent): void => {
-    if (e.button !== 0 || this.pointerId !== null) return;
+    // A press off the head moves the view instead (see main.ts), so it never starts a stroke.
+    if (e.button !== 0 || this.pointerId !== null || this.paused || !this.overHead(e.clientX, e.clientY)) return;
     this.pointerId = e.pointerId;
     (e.target as Element).setPointerCapture(e.pointerId);
     this.rect.reset();
@@ -225,6 +228,11 @@ export class Painter {
     if (b.tool === 'blend' && !b.erase) return blendDab(ctx, p.x, p.y, radius, b, this.rect);
     stamp(ctx, p.x, p.y, radius, b);
     this.rect.add(p.x, p.y, radius);
+  }
+
+  /** Whether this screen position is on the head (eyes included). */
+  overHead(clientX: number, clientY: number): boolean {
+    return !!this.hitAt(clientX, clientY);
   }
 
   private hitAt(clientX: number, clientY: number): THREE.Intersection | undefined {

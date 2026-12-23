@@ -1,7 +1,7 @@
 // Lash export test: build a lash set on the dumped Sim, then read every resource back with the ripper's readers.
 import { readFile, writeFile } from 'node:fs/promises';
 import type { LashLine } from '../src/ripper/lashLine';
-import { LASH_DEFAULTS, type Lash } from '../src/lashes/lashGeometry';
+import { LASH_DEFAULTS, PRESETS, type Lash, type LashRow } from '../src/lashes/lashGeometry';
 import { lashResources } from '../src/lashes/lashExport';
 import { parseGeom } from '../src/ripper/formats';
 import { decodeRLE2 } from '../src/ripper/textures';
@@ -10,10 +10,11 @@ import { writePackage } from '../src/pack/dbpf';
 import { Package } from '../src/ripper/dbpf';
 import { nodeSource } from './nodeSource';
 const line = JSON.parse(await readFile('public/local/test-sim_lashline.json', 'utf8')) as LashLine;
+const rows: LashRow[] = [{ id: 1, height: 0 }, { id: 2, height: 2 }];
 const lashes: Lash[] = [];
 let id = 1;
-for (const side of ['left', 'right'] as const) for (let i = 0; i < 14; i++) lashes.push({ id: id++, side, t: 0.04 + i * 0.07, ...LASH_DEFAULTS, preset: (['single', 'dual', 'triple'] as const)[i % 3], color: i < 10 ? '#1a1414' : '#6a2a8a' });
-const res = lashResources({ name: 'Test set', creator: 'Tester', line, lashes });
+for (const side of ['left', 'right'] as const) for (let i = 0; i < 14; i++) lashes.push({ id: id++, side, t: 0.04 + i * 0.07, ...LASH_DEFAULTS, row: i % 5 ? 1 : 2, preset: PRESETS[i % 4].id, color: i < 10 ? '#1a1414' : '#6a2a8a' });
+const res = lashResources({ name: 'Test set', creator: 'Tester', line, lashes, rows });
 for (const r of res) console.log(r.type.toString(16).padStart(8, '0'), r.group.toString(16), r.instance, r.data.length, 'B');
 const geomRes = res.find((r) => r.type === 0x015a1849)!;
 const g = parseGeom(geomRes.data);

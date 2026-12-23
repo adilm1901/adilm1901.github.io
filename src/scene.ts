@@ -6,11 +6,14 @@ import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import type { LayerStack } from './layers';
 
+/** Render layer for on-screen helpers (previews, highlights): shown live, left out of snapshots. */
+export const HELPER_LAYER = 1;
+
 /**
  * Renderer, camera, controls and the paintable head.
  *
- * Controls: LEFT button is reserved for painting, so orbit is on RIGHT,
- * pan on MIDDLE, zoom on the wheel.
+ * Controls: RIGHT turns, MIDDLE moves, the wheel zooms towards the pointer.
+ * LEFT paints on the head and moves the view elsewhere (see `leftMoves`).
  */
 export class HeadScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -39,6 +42,15 @@ export class HeadScene {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.2; // keep up with the hand when moving the view
+    this.controls.zoomToCursor = true;
+    this.controls.minDistance = 0.12;
+    this.controls.maxDistance = 12;
+    this.controls.addEventListener('start', () => (this.flight = null)); // your hand beats a camera shortcut
+    // Before the controls see a press or a wheel turn: pivot on what's in front of you.
+    container.addEventListener('pointerdown', () => this.repivot(), true);
+    container.addEventListener('wheel', () => this.repivot(), { capture: true, passive: true });
+    this.camera.layers.enable(HELPER_LAYER);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8fb8b4', 1.7));
     const key = new THREE.DirectionalLight('#ffffff', 1.4);
@@ -51,6 +63,24 @@ export class HeadScene {
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
+  }
+
+  /** Whether a left-drag moves the view (true) or is left to the brush. Set before each press. */
+  set leftMoves(on: boolean) {
+    this.controls.mouseButtons.LEFT = on ? THREE.MOUSE.PAN : null;
+  }
+
+  /**
+   * WHY: orbit controls turn around, and zoom towards, one fixed point. That
+   * ties you to the middle of the head however far you've moved. Sliding that
+   * point along the line of sight to the skin you're looking at doesn't change
+   * the picture, but the view now turns around that spot.
+   */
+  private repivot(): void {
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const ray = new THREE.Raycaster(this.camera.position, dir);
+    const hit = ray.intersectObject(this.head, true).find((h) => h.object.visible);
+    if (hit) this.controls.target.copy(hit.point);
   }
 
   private resize(): void {
@@ -100,6 +130,7 @@ export class HeadScene {
     this.camera.aspect = width / height;
     this.camera.zoom = 1;
     this.camera.updateProjectionMatrix();
+    this.camera.layers.disable(HELPER_LAYER);
     const clear = this.renderer.getClearAlpha();
     this.renderer.setClearAlpha(0);
     this.renderer.setRenderTarget(target);
@@ -110,6 +141,7 @@ export class HeadScene {
     this.renderer.setRenderTarget(null);
     this.renderer.setClearAlpha(clear);
     target.dispose();
+    this.camera.layers.enable(HELPER_LAYER);
     this.camera.position.copy(saved.pos);
     this.controls.target.copy(saved.target);
     this.camera.aspect = saved.aspect;

@@ -1,44 +1,91 @@
 /**
- * Lash tech mode: place lash clusters along the Sim's upper lash lines.
+ * Lash tech mode: lash clusters along the Sim's upper lash lines.
  *
- * Placement is locked to the lash line: a click picks the nearest point on
- * either upper lid, and dragging a cluster only moves it up or down (its
- * "Height"). Sliders edit the selected cluster and are also the settings for
- * the next one placed; the main colour picker sets the colour of new lashes.
+ * Three modes for the left button (a click; dragging always moves the view):
+ *  - Place: a see-through cluster shows where the next one goes. It's always
+ *    on the lash line, at the height of the row picked in the panel.
+ *  - Adjust: click a cluster, then the sliders and colours change that one.
+ *  - Remove: the cluster under the pointer turns red; click deletes it.
+ * With Mirror on, all three act on the matching cluster on the other eye too.
  */
 import * as THREE from 'three';
+import { ICONS } from '../icons';
 import type { LashLine } from '../ripper/lashLine';
-import type { HeadScene } from '../scene';
+import { HELPER_LAYER, type HeadScene } from '../scene';
 import { MAX_LASH_COLOURS } from './lashExport';
-import { buildLashes, LASH_DEFAULTS, linePoint, type Lash, type LashPreset } from './lashGeometry';
+import { buildLashes, LASH_DEFAULTS, linePoint, strandsOf, type Lash, type LashPreset, type LashRow } from './lashGeometry';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** Lift is ±1.5 mm; keep in step with LIFT_RANGE in lashGeometry. */
-const LIFT_M = 0.0015;
-const PICK_LINE_PX = 40;
-const PICK_LASH_PX = 12;
+/** How close (screen px) the pointer must be to the lash line, or to a lash. */
+const PICK_LINE_PX = 55;
+const PICK_LASH_PX = 9;
+/** Moving further than this between press and release is a drag, not a click. */
+const CLICK_PX = 4;
+const MAX_ROWS = 5;
+const MAX_HEIGHT = 6;
 
-type Settings = Omit<Lash, 'id' | 'side' | 't' | 'twin'>;
-const SLIDERS: { id: string; key: 'length' | 'thickness' | 'angle' | 'curl' | 'lift'; fmt: (v: number) => string }[] = [
-  { id: 'lashLength', key: 'length', fmt: (v) => `${Math.round(v * 9)} mm` },
+type Mode = 'place' | 'adjust' | 'remove';
+type Settings = Omit<Lash, 'id' | 'side' | 't' | 'twin' | 'row'>;
+type XY = { x: number; y: number };
+type Spot = { side: 'left' | 'right'; t: number };
+interface State {
+  lashes: Lash[];
+  rows: LashRow[];
+  row: number;
+}
+
+const HINTS: Record<Mode, string> = {
+  place: 'Hover near an upper lid to preview, click to place. Lashes always sit on the lash line, at the selected row\'s height.',
+  adjust: 'Click a cluster, then change it with the sliders and colours.',
+  remove: 'Hover a cluster to highlight it, click to delete it. Undo brings it back.',
+};
+
+const SLIDERS: { id: string; key: 'length' | 'thickness' | 'angle' | 'curl'; fmt: (v: number) => string }[] = [
+  { id: 'lashLength', key: 'length', fmt: (v) => `${(v * 9).toFixed(1)} mm` },
   { id: 'lashThickness', key: 'thickness', fmt: (v) => `${Math.round(v * 100)}%` },
   { id: 'lashAngle', key: 'angle', fmt: (v) => `${v > 0 ? '+' : ''}${v}°` },
   { id: 'lashCurl', key: 'curl', fmt: (v) => `${Math.round(v * 100)}%` },
-  { id: 'lashLift', key: 'lift', fmt: (v) => `${v > 0 ? '+' : ''}${(v * 1.5).toFixed(1)} mm` },
 ];
+
+const other = (side: 'left' | 'right') => (side === 'left' ? 'right' : 'left');
+
+/** Distance from `p` to the segment a–b, and how far along it (0..1) the nearest spot is. */
+function toSegment(p: XY, a: XY, b: XY): { d: number; k: number } {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const k = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return { d: Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k), k };
+}
 
 export class LashMode {
   active = false;
   lashes: Lash[] = [];
-  private selected: Lash | null = null;
+  rows: LashRow[] = [{ id: 1, height: 0 }];
+  private row = 1;
+  private mode: Mode = 'place';
+  private selected: number | null = null;
+  /** Cluster under the pointer (Adjust and Remove). */
+  private hot: number | null = null;
+  /** Where the next cluster would go (Place). */
+  private spot: Spot | null = null;
   private settings: Settings = { ...LASH_DEFAULTS };
-  private nextId = 1;
+  private nextId = 2;
   private line: LashLine | null = null;
+
+  private pointer: XY | null = null;
+  private press: XY | null = null;
+  private hoverKey = '';
+  private past: State[] = [];
+  private future: State[] = [];
+  private lastEdit = { key: '', at: 0 };
+
   private group = new THREE.Group();
-  private mesh: THREE.Mesh;
-  private marker: THREE.Mesh;
-  private drag: { lash: Lash; y: number; lift: number; pxPerLift: number } | null = null;
+  private mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 }));
+  /** Placement preview, and the coloured overlay on a hovered or selected cluster. */
+  private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, transparent: true, opacity: 0.6 }));
+  private glow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x22b3a3 }));
+  private dots = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.0004, 12, 8), new THREE.MeshBasicMaterial({ color: 0x22b3a3, depthTest: false, transparent: true })));
+  private raycaster = new THREE.Raycaster();
 
   private view: HeadScene;
   private canvas: HTMLCanvasElement;
@@ -53,19 +100,23 @@ export class LashMode {
     this.colour = colour;
     this.mirror = mirror;
     this.changed = changed;
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 }));
-    this.marker = new THREE.Mesh(new THREE.SphereGeometry(0.00045, 12, 8), new THREE.MeshBasicMaterial({ color: 0x22b3a3, depthTest: false }));
-    this.marker.renderOrder = 10;
-    // Lashes must never catch the paint brush's ray.
-    this.mesh.raycast = () => {};
-    this.marker.raycast = () => {};
-    this.group.add(this.mesh, this.marker);
+    this.glow.renderOrder = 5; // same shape as the lash, so draw it after
+    for (const m of [this.mesh, this.ghost, this.glow, ...this.dots]) {
+      m.raycast = () => {}; // never catch the paint brush's ray
+      m.frustumCulled = false;
+      this.group.add(m);
+      if (m !== this.mesh) m.layers.set(HELPER_LAYER); // not in export thumbnails
+    }
     this.bindUI();
     window.addEventListener('pointerdown', this.onDown, true);
     window.addEventListener('pointermove', this.onMove, true);
-    window.addEventListener('pointerup', () => (this.drag = null), true);
+    window.addEventListener('pointerup', this.onUp, true);
+    window.addEventListener('pointercancel', () => (this.press = null), true);
+    canvas.addEventListener('pointerleave', () => (this.pointer = null));
     window.addEventListener('keydown', (e) => {
-      if (this.active && (e.key === 'Delete' || e.key === 'Backspace') && !(e.target instanceof HTMLInputElement && e.target.type === 'text')) this.remove();
+      if (!this.active || (e.key !== 'Delete' && e.key !== 'Backspace') || document.querySelector('dialog[open]')) return;
+      if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
+      if (this.selected !== null) this.remove(this.selected);
     });
   }
 
@@ -81,8 +132,17 @@ export class LashMode {
     if (on) this.frameEyes();
   }
 
+  private setMode(mode: Mode): void {
+    this.mode = mode;
+    this.selected = null;
+    this.hoverKey = '';
+    document.querySelectorAll<HTMLButtonElement>('#lashMode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    this.loadSliders(this.settings);
+    this.rebuild();
+  }
+
   /** Close-up on both lash lines (the generic Eyes view is framed for a whole-eye area). */
-  private frameEyes(): void {
+  frameEyes(): void {
     const root = this.view.model;
     const L = this.view.lashLine;
     if (!root || !L?.left.length || !L.right.length) return void this.view.focus('eyes');
@@ -91,16 +151,24 @@ export class LashMode {
     const b = root.localToWorld(new THREE.Vector3(...L.right[L.right.length - 1].p));
     // Lifted a touch so the toolbar under the view doesn't cover the lids.
     const mid = a.clone().add(b).multiplyScalar(0.5).add(new THREE.Vector3(0, -0.03, 0));
-    this.view.flyTo(mid, a.distanceTo(b) * 1.45);
+    // Far enough back that both eyes fit side to side, whatever shape the window is.
+    const cam = this.view.camera;
+    const perMetre = (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect) / cam.zoom;
+    const width = a.distanceTo(b);
+    this.view.flyTo(mid, a.z - mid.z + Math.max(width * 1.2, (width * 1.3) / perMetre));
   }
 
-  /** Keep the mesh on the current model; a different head clears the lashes. */
+/** Once per frame: follow the loaded model (a different head clears the lashes) and the pointer. */
   sync(force = false): void {
     let dirty = force;
     if (this.view.lashLine !== this.line) {
       this.line = this.view.lashLine;
       this.lashes = [];
+      this.rows = [{ id: 1, height: 0 }];
+      this.row = 1;
       this.selected = null;
+      this.past = [];
+      this.future = [];
       dirty = true;
     }
     const root = this.view.model;
@@ -109,137 +177,265 @@ export class LashMode {
       dirty = true;
     }
     if (dirty) this.rebuild();
+    this.hover();
   }
 
-  private rebuild(): void {
+  // ---- Undo ---------------------------------------------------------------------------
+  /** Call before a change. Quick repeats with the same `key` (a slider drag) count as one step. */
+  private checkpoint(key = ''): void {
+    const now = performance.now();
+    const same = key !== '' && key === this.lastEdit.key && now - this.lastEdit.at < 800;
+    this.lastEdit = { key, at: now };
+    if (same) return;
+    this.past.push(this.state());
+    if (this.past.length > 100) this.past.shift();
+    this.future = [];
+  }
+  private state(): State {
+    return structuredClone({ lashes: this.lashes, rows: this.rows, row: this.row });
+  }
+  private travel(from: State[], to: State[]): void {
+    const s = from.pop();
+    if (!s) return;
+    to.push(this.state());
+    Object.assign(this, s);
+    this.lastEdit.key = '';
+    if (!this.lashes.some((l) => l.id === this.selected)) this.selected = null;
+    this.loadSliders(this.current() ?? this.settings);
+    this.rebuild();
+  }
+  undo(): void {
+    this.travel(this.past, this.future);
+  }
+  redo(): void {
+    this.travel(this.future, this.past);
+  }
+
+  // ---- Drawing ------------------------------------------------------------------------
+  private fill(mesh: THREE.Mesh, lashes: Lash[]): void {
     const g = new THREE.BufferGeometry();
-    if (this.line && this.lashes.length) {
-      const m = buildLashes(this.line, this.lashes, false);
-      const cols = m.colours.map((c) => new THREE.Color(c).convertSRGBToLinear());
+    if (this.line && lashes.length) {
+      const m = buildLashes(this.line, lashes, this.rows, false);
+      const cols = m.colours.map((c) => new THREE.Color(c)); // already linear, as the shader wants
       g.setAttribute('position', new THREE.Float32BufferAttribute(m.positions, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(m.normals, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(m.colourIndex.flatMap((i) => [cols[i].r, cols[i].g, cols[i].b]), 3));
       g.setIndex(m.indices);
     }
-    this.mesh.geometry.dispose();
-    this.mesh.geometry = g;
-    const sel = this.selected && this.line ? this.basePoint(this.selected) : null;
-    this.marker.visible = !!sel && this.active;
-    if (sel) this.marker.position.set(...sel);
-    $('lashCount').textContent = this.lashes.length ? `${this.lashes.length} cluster${this.lashes.length > 1 ? 's' : ''}` : 'Lash tech';
+    mesh.visible = lashes.length > 0;
+    mesh.geometry.dispose();
+    mesh.geometry = g;
+  }
+
+  private rebuild(): void {
+    this.fill(this.mesh, this.lashes);
+    this.hoverKey = ''; // the pointer may now be over something else
+    this.drawHelpers();
+    this.renderRows();
+    const n = this.lashes.length;
+    $('lashCount').textContent = n ? `${n} cluster${n > 1 ? 's' : ''}` : 'Lash tech';
     $('lashHint').classList.toggle('warn', !this.available);
-    $('lashHint').textContent = this.available
-      ? 'Click along an upper lid to place a cluster. Drag a cluster up or down to move it. Mirror places a matching one on the other eye.'
-      : 'Lash mode needs an uploaded Sim: use Load Sim so the app can find the eyelids.';
+    $('lashHint').textContent = this.available ? HINTS[this.mode] : 'Lash mode needs an uploaded Sim: use Load Sim so the app can find the eyelids.';
     this.changed();
   }
 
-  private basePoint(l: Lash): [number, number, number] {
-    const { at } = linePoint(this.line![l.side], l.t, false);
-    return [at[0], at[1] + l.lift * LIFT_M, at[2]];
+  /** The preview, the highlight and the root dots. */
+  private drawHelpers(): void {
+    const ghosts: Lash[] = [];
+    if (this.active && this.spot && this.mode === 'place') {
+      const g: Lash = { ...this.settings, ...this.spot, id: 0, row: this.row, color: this.colour() };
+      ghosts.push(g);
+      if (this.mirror()) ghosts.push({ ...g, side: other(g.side) });
+    }
+    this.fill(this.ghost, ghosts);
+    const lit = this.active ? this.pair(this.hot ?? this.selected) : [];
+    (this.glow.material as THREE.MeshBasicMaterial).color.set(this.mode === 'remove' ? 0xff3b5c : 0x22b3a3);
+    this.fill(this.glow, lit);
+    this.dots.forEach((dot, i) => {
+      const l = ghosts[i];
+      dot.visible = !!l;
+      if (l) dot.position.set(...linePoint(this.line![l.side], l.t, this.height(l.row), false).at);
+    });
+    this.canvas.classList.toggle('lash-hot', ghosts.length > 0 || this.hot !== null);
   }
 
-  /** Screen position (CSS px) of a model-space point. */
-  private screen(p: [number, number, number]): { x: number; y: number } {
-    const v = this.group.localToWorld(new THREE.Vector3(...p)).project(this.view.camera);
+  // ---- Pointer ------------------------------------------------------------------------
+  private height(row: number): number {
+    return this.rows.find((r) => r.id === row)?.height ?? 0;
+  }
+  private current(): Lash | null {
+    return this.lashes.find((l) => l.id === this.selected) ?? null;
+  }
+  /** A cluster and, with Mirror on, its copy on the other eye. */
+  private pair(id: number | null): Lash[] {
+    const l = this.lashes.find((x) => x.id === id);
+    if (!l) return [];
+    const twin = this.mirror() ? this.lashes.find((x) => x.twin === l.id || x.id === l.twin) : undefined;
+    return twin ? [l, twin] : [l];
+  }
+
+  /** Model space → screen (client px). */
+  private toScreen(): (p: readonly number[]) => XY {
     const r = this.canvas.getBoundingClientRect();
-    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    this.group.updateWorldMatrix(true, false);
+    const m = new THREE.Matrix4().multiplyMatrices(this.view.camera.projectionMatrix, this.view.camera.matrixWorldInverse).multiply(this.group.matrixWorld);
+    const v = new THREE.Vector3();
+    return (p) => {
+      v.set(p[0], p[1], p[2]).applyMatrix4(m);
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    };
   }
 
-  private onDown = (e: PointerEvent): void => {
-    // The colour dropper gets the click when it's armed (it recolours the selected cluster).
-    if (!this.active || e.button !== 0 || e.target !== this.canvas || !this.line || this.canvas.classList.contains('dropping')) return;
-    e.stopPropagation(); // never paint in lash mode
-    e.preventDefault();
-    const at = { x: e.clientX, y: e.clientY };
-    const dist = (p: { x: number; y: number }) => Math.hypot(p.x - at.x, p.y - at.y);
-    // An existing cluster under the pointer: select it and start a height drag.
-    let hit: Lash | null = null;
-    let best = PICK_LASH_PX;
-    for (const l of this.lashes) {
-      const d = dist(this.screen(this.basePoint(l)));
-      if (d < best) (best = d), (hit = l);
-    }
-    if (!hit) {
-      // Otherwise the nearest lash-line point on either eye.
-      let pick: { side: 'left' | 'right'; t: number } | null = null;
-      let near = PICK_LINE_PX;
-      for (const side of ['left', 'right'] as const) {
-        const pts = this.line[side];
-        pts.forEach((p, i) => {
-          const d = dist(this.screen(p.p));
-          if (d < near) (near = d), (pick = { side, t: i / (pts.length - 1) });
-        });
+  /** False if the head is in the way (e.g. the far eye in a side view). */
+  private inView(p: readonly number[]): boolean {
+    const at = this.group.localToWorld(new THREE.Vector3(p[0], p[1], p[2]));
+    const eye = this.view.camera.position;
+    this.raycaster.set(eye, at.clone().sub(eye).normalize());
+    const hit = this.raycaster.intersectObject(this.view.head, true).find((h) => h.object.visible);
+    return !hit || hit.distance > at.distanceTo(eye) - 0.04;
+  }
+
+  /** The lash-line spot nearest the pointer, if it's close. */
+  private nearestSpot(p: XY): Spot | null {
+    const toScreen = this.toScreen();
+    const found: { d: number; spot: Spot }[] = [];
+    for (const side of ['left', 'right'] as const) {
+      const pts = this.line![side];
+      const n = pts.length - 1;
+      const px = pts.map((_, i) => toScreen(linePoint(pts, i / n, this.height(this.row), false).at));
+      let best = { d: Infinity, t: 0 };
+      for (let i = 0; i < n; i++) {
+        const { d, k } = toSegment(p, px[i], px[i + 1]);
+        if (d < best.d) best = { d, t: (i + k) / n };
       }
-      if (!pick) return;
-      hit = this.add(pick);
-      if (!hit) return;
+      if (best.d < PICK_LINE_PX) found.push({ d: best.d, spot: { side, t: best.t } });
     }
-    this.selected = hit;
-    this.loadSliders(hit);
-    // Pixels per unit of lift, measured on screen at this cluster.
-    const a = this.screen(this.basePoint({ ...hit, lift: 0 }));
-    const b = this.screen(this.basePoint({ ...hit, lift: 1 }));
-    this.drag = { lash: hit, y: e.clientY, lift: hit.lift, pxPerLift: Math.max(4, Math.hypot(b.x - a.x, b.y - a.y)) };
-    this.rebuild();
-  };
+    found.sort((a, b) => a.d - b.d);
+    return found.find(({ spot }) => this.inView(linePoint(this.line![spot.side], spot.t, this.height(this.row), false).at))?.spot ?? null;
+  }
+
+  /** The cluster whose strands pass nearest the pointer, if they're close. */
+  private nearestLash(p: XY): Lash | null {
+    const toScreen = this.toScreen();
+    const found: { d: number; centre: number; lash: Lash; root: readonly number[] }[] = [];
+    for (const lash of this.lashes) {
+      let d = Infinity; // to the ribbon's edge (0 = on it)
+      let centre = Infinity;
+      let root: readonly number[] = [];
+      for (const s of strandsOf(this.line!, lash, this.rows, false)) {
+        const px = s.centre.map(toScreen);
+        root = s.centre[0];
+        for (let i = 1; i < px.length; i++) {
+          const near = toSegment(p, px[i - 1], px[i]).d;
+          const edge = toScreen(s.centre[i - 1].map((v, k) => v + (s.side[k] * s.widths[i - 1]) / 2));
+          d = Math.min(d, Math.max(0, near - Math.hypot(edge.x - px[i - 1].x, edge.y - px[i - 1].y)));
+          centre = Math.min(centre, near);
+        }
+      }
+      if (d < PICK_LASH_PX) found.push({ d, centre, lash, root });
+    }
+    found.sort((a, b) => a.d - b.d || a.centre - b.centre);
+    return found.find((f) => this.inView(f.root))?.lash ?? null;
+  }
+
+  /** Work out what's under the pointer, only when it, the camera or the lashes changed. */
+  private hover(): void {
+    // While a button is down the view is moving; the dropper needs the plain colours.
+    const p = this.active && this.line && !this.press && !this.canvas.classList.contains('dropping') ? this.pointer : null;
+    const key = p ? [p.x, p.y, this.mode, this.row, this.mirror(), this.colour(), ...this.view.camera.matrixWorld.elements.map((e) => e.toFixed(4))].join() : 'none';
+    if (key === this.hoverKey) return;
+    this.spot = p && this.mode === 'place' ? this.nearestSpot(p) : null;
+    this.hot = p && this.mode !== 'place' ? (this.nearestLash(p)?.id ?? null) : null;
+    this.drawHelpers();
+    this.hoverKey = key;
+  }
 
   private onMove = (e: PointerEvent): void => {
-    if (!this.drag) return;
-    const d = this.drag;
-    // Only up/down: the cluster stays at its point on the lash line.
-    d.lash.lift = Math.max(-1, Math.min(1, d.lift - (e.clientY - d.y) / d.pxPerLift));
-    this.twin(d.lash, (t) => (t.lift = d.lash.lift));
-    this.loadSliders(d.lash);
+    if (e.target === this.canvas) this.pointer = { x: e.clientX, y: e.clientY };
+  };
+
+  private onDown = (e: PointerEvent): void => {
+    // The colour dropper gets the click when it's armed. The camera gets every press: see onUp.
+    if (!this.active || e.target !== this.canvas || this.canvas.classList.contains('dropping')) return;
+    this.pointer = { x: e.clientX, y: e.clientY };
+    if (e.button === 0) {
+      this.press = null;
+      this.hover();
+    }
+    this.press = { x: e.clientX, y: e.clientY };
+  };
+
+  /** A press that didn't move is a click: act on what was previewed or highlighted. */
+  private onUp = (e: PointerEvent): void => {
+    const from = this.press;
+    this.press = null;
+    if (!from || !this.active || !this.line || e.button !== 0) return;
+    if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_PX) return;
+    if (this.mode === 'place') {
+      const spot = this.nearestSpot(from);
+      if (spot) this.add(spot);
+      return;
+    }
+    const lash = this.nearestLash(from);
+    if (this.mode === 'remove') {
+      if (lash) this.remove(lash.id);
+      return;
+    }
+    this.selected = lash?.id ?? null;
+    this.loadSliders(lash ?? this.settings);
     this.rebuild();
   };
 
+  // ---- Editing ------------------------------------------------------------------------
   /** Whether one more colour fits in the export's colour strips. */
-  private colourFits(c: string): boolean {
-    const used = new Set(this.lashes.map((l) => l.color));
+  private colourFits(c: string, among = this.lashes): boolean {
+    const used = new Set(among.map((l) => l.color));
     if (used.has(c) || used.size < MAX_LASH_COLOURS) return true;
     $('lashHint').textContent = `One set of lashes can use up to ${MAX_LASH_COLOURS} colours: pick one you've used, or use Colour all.`;
     $('lashHint').classList.add('warn');
     return false;
   }
 
-  private add(at: { side: 'left' | 'right'; t: number }): Lash | null {
-    if (!this.colourFits(this.colour())) return null;
-    const lash: Lash = { id: this.nextId++, ...at, ...this.settings, color: this.colour() };
+  private add(at: Spot): void {
+    const color = this.colour();
+    if (!this.colourFits(color)) return;
+    this.checkpoint();
+    const lash: Lash = { ...this.settings, ...at, id: this.nextId++, row: this.row, color };
     this.lashes.push(lash);
-    if (this.mirror()) this.lashes.push({ ...lash, id: this.nextId++, side: at.side === 'left' ? 'right' : 'left', twin: lash.id });
-    return lash;
+    if (this.mirror()) this.lashes.push({ ...lash, id: this.nextId++, side: other(at.side), twin: lash.id });
+    this.rebuild();
   }
 
-  /** The mirrored copy placed with `l` (edits made with Mirror on apply to both). */
-  private twin(l: Lash, edit: (t: Lash) => void): void {
-    if (!this.mirror()) return;
-    const t = this.lashes.find((x) => x.twin === l.id || l.twin === x.id);
-    if (t) edit(t);
-  }
-
-  private remove(): void {
-    const s = this.selected;
-    if (!s) return;
-    const twinId = s.twin;
-    this.lashes = this.lashes.filter((l) => l !== s && !(this.mirror() && (l.id === twinId || l.twin === s.id)));
+  private remove(id: number): void {
+    const gone = this.pair(id);
+    if (!gone.length) return;
+    this.checkpoint();
+    this.lashes = this.lashes.filter((l) => !gone.includes(l));
     this.selected = null;
+    this.hot = null;
     this.rebuild();
   }
 
-  /** Colour picked in the main picker: recolour the selected cluster (and use it for new ones). */
+  /** A slider, preset or colour change: to the selected cluster in Adjust, else to the next one placed. */
+  private apply(change: Partial<Settings>): void {
+    const sel = this.pair(this.selected);
+    if (!sel.length) Object.assign(this.settings, change);
+    else {
+      this.checkpoint(`${this.selected}:${Object.keys(change).join()}`);
+      for (const l of sel) Object.assign(l, change);
+      this.rebuild();
+    }
+    this.hoverKey = '';
+    this.loadSliders(this.current() ?? this.settings);
+  }
+
+  /** Colour picked in the main picker. */
   colourChanged(hex: string): void {
-    this.settings.color = hex;
-    if (!this.active || !this.selected) return;
-    const sel = this.selected;
-    // Recolouring the last lash of a colour frees that colour, so the new one always fits.
-    const frees = !this.lashes.some((l) => l !== sel && l.id !== sel.twin && l.twin !== sel.id && l.color === sel.color);
-    if (!frees && !this.colourFits(hex)) return;
-    sel.color = hex;
-    this.twin(sel, (t) => (t.color = hex));
-    this.rebuild();
+    const sel = this.pair(this.selected);
+    if (this.active && sel.length && this.colourFits(hex, this.lashes.filter((l) => !sel.includes(l)))) this.apply({ color: hex });
   }
 
+  // ---- Panel --------------------------------------------------------------------------
   private loadSliders(l: Settings): void {
     for (const s of SLIDERS) this.setSlider(s.id, l[s.key], s.fmt);
     document.querySelectorAll<HTMLButtonElement>('#lashPreset button').forEach((b) => b.classList.toggle('on', b.dataset.preset === l.preset));
@@ -252,40 +448,84 @@ export class LashMode {
     $(`${id}Out`).textContent = fmt(v);
   }
 
+  private pickRow(id: number): void {
+    this.row = id;
+    this.rebuild();
+  }
+
+  private renderRows(): void {
+    const list = $('lashRows');
+    // Keep the elements while the rows are the same, so a height slider survives its own drag.
+    const ids = this.rows.map((r) => r.id).join();
+    if (list.dataset.ids !== ids) {
+      list.dataset.ids = ids;
+      list.replaceChildren(...this.rows.map((r, i) => this.rowItem(r.id, i)));
+    }
+    this.rows.forEach((r, i) => {
+      const li = list.children[i] as HTMLElement;
+      li.classList.toggle('on', r.id === this.row);
+      const range = li.querySelector('input')!;
+      range.value = String(r.height);
+      range.style.setProperty('--p', `${((r.height + 1) / (MAX_HEIGHT + 1)) * 100}%`);
+      const n = this.lashes.filter((l) => l.row === r.id).length;
+      li.querySelector('.sub-name')!.textContent = `Row ${i + 1}`;
+      li.title = `${n} cluster${n === 1 ? '' : 's'}. New lashes go in the selected row.`;
+      li.querySelector('output')!.textContent = `${r.height > 0 ? '+' : ''}${r.height.toFixed(1)} mm`;
+      li.querySelector('button')!.disabled = this.rows.length === 1;
+    });
+    $<HTMLButtonElement>('lashAddRow').disabled = this.rows.length >= MAX_ROWS;
+  }
+
+  private rowItem(id: number, i: number): HTMLLIElement {
+    const li = document.createElement('li');
+    li.className = 'sub-row lash-row';
+    li.onclick = () => this.pickRow(id);
+    const name = Object.assign(document.createElement('span'), { className: 'sub-name' });
+    const range = Object.assign(document.createElement('input'), { type: 'range', className: 'cute-range', min: '-1', max: String(MAX_HEIGHT), step: '0.1', title: 'Height of this row above the lash line' });
+    range.setAttribute('aria-label', `Row ${i + 1} height`);
+    range.oninput = () => {
+      this.checkpoint(`row${id}`);
+      this.rows.find((r) => r.id === id)!.height = +range.value;
+      this.row = id;
+      this.rebuild();
+    };
+    const del = Object.assign(document.createElement('button'), { className: 'mini-btn danger', title: 'Delete this row and its lashes', innerHTML: ICONS.trash });
+    del.onclick = (e) => {
+      e.stopPropagation();
+      this.checkpoint();
+      this.lashes = this.lashes.filter((l) => l.row !== id);
+      this.rows = this.rows.filter((r) => r.id !== id);
+      if (this.row === id) this.row = this.rows[this.rows.length - 1].id;
+      if (!this.current()) this.selected = null;
+      this.rebuild();
+    };
+    li.append(name, range, document.createElement('output'), del);
+    return li;
+  }
+
   private bindUI(): void {
     for (const s of SLIDERS) {
       const el = $<HTMLInputElement>(s.id);
-      el.addEventListener('input', () => {
-        const v = +el.value;
-        this.setSlider(s.id, v, s.fmt);
-        this.settings[s.key] = v;
-        if (this.selected) {
-          this.selected[s.key] = v;
-          this.twin(this.selected, (t) => (t[s.key] = v));
-          this.rebuild();
-        }
-      });
+      el.addEventListener('input', () => this.apply({ [s.key]: +el.value }));
     }
-    document.querySelectorAll<HTMLButtonElement>('#lashPreset button').forEach((b) => {
-      b.onclick = () => {
-        const p = b.dataset.preset as LashPreset;
-        this.settings.preset = p;
-        if (this.selected) {
-          this.selected.preset = p;
-          this.twin(this.selected, (t) => (t.preset = p));
-        }
-        this.loadSliders(this.selected ?? this.settings);
-        this.rebuild();
-      };
-    });
+    document.querySelectorAll<HTMLButtonElement>('#lashPreset button').forEach((b) => (b.onclick = () => this.apply({ preset: b.dataset.preset as LashPreset })));
+    document.querySelectorAll<HTMLButtonElement>('#lashMode button').forEach((b) => (b.onclick = () => this.setMode(b.dataset.mode as Mode)));
+    $('lashAddRow').onclick = () => {
+      this.checkpoint();
+      const id = this.nextId++;
+      this.rows.push({ id, height: Math.min(MAX_HEIGHT, Math.max(...this.rows.map((r) => r.height)) + 1) });
+      this.pickRow(id);
+    };
     $('lashColourAll').onclick = () => {
-      const c = this.colour();
-      for (const l of this.lashes) l.color = c;
+      if (!this.lashes.length) return;
+      this.checkpoint();
+      const color = this.colour();
+      for (const l of this.lashes) l.color = color;
       this.rebuild();
     };
-    $('lashDelete').onclick = () => this.remove();
     $('lashClear').onclick = () => {
-      if (this.lashes.length && !confirm(`Remove all ${this.lashes.length} lash clusters?`)) return;
+      if (!this.lashes.length || !confirm(`Remove all ${this.lashes.length} lash clusters?`)) return;
+      this.checkpoint();
       this.lashes = [];
       this.selected = null;
       this.rebuild();

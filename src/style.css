@@ -399,7 +399,15 @@ dialog.exporter { width: min(600px, 94vw); }
 .lash-hint { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
 .lash-hint.warn { color: #8a5a00; background: #fff1cc; padding: 8px 10px; border-radius: 12px; }
 .lash-card .seg { margin-bottom: 8px; }
-#viewport canvas.lashing { cursor: pointer !important; }
+#viewport canvas { cursor: grab; }
+#viewport canvas:active { cursor: grabbing; }
+#viewport canvas.lash-hot { cursor: pointer; }
+#viewport canvas.over-head { cursor: none; }
+.lash-rows-head { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; font-size: 13px; font-weight: 700; }
+.lash-rows { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.sub-row.lash-row { grid-template-columns: 44px 1fr 54px 28px; padding-left: 10px; }
+.lash-row .mini-btn { padding: 5px; justify-content: center; }
+.lash-row .mini-btn svg { width: 13px; height: 13px; }
 .lash-card .slider-row output { white-space: nowrap; min-width: 48px; }
-/* Painting actions don't apply to lashes; Mirror does (it places matching clusters). */
-body.lash-mode #undo, body.lash-mode #redo, body.lash-mode #erase, body.lash-mode #clear { display: none; }
+/* Eraser and Clear are for paint; undo, redo and Mirror work on lashes too. */
+body.lash-mode #erase, body.lash-mode #clear { display: none; }

@@ -22,7 +22,7 @@ import type { Resource } from '../pack/dbpf';
 import { GEOM_TYPE, SIM_GLASS, simGlassParams, writeGeom } from '../pack/geom';
 import { THUMB_TYPE } from '../pack/makeup';
 import { encodeRLE2, RLE2_TYPE } from '../pack/rle2';
-import { buildLashes, type Lash } from './lashGeometry';
+import { buildLashes, type Lash, type LashRow } from './lashGeometry';
 
 const CC_GROUP = 0x80000000;
 const REGION_MAP_TYPE = 0xac16fbec;
@@ -94,12 +94,13 @@ export interface LashExport {
   creator: string;
   line: LashLine;
   lashes: Lash[];
+  rows: LashRow[];
   /** JPEG+alpha swatch thumbnail. */
   thumbnail?: Uint8Array;
 }
 
 export function lashResources(x: LashExport): Resource[] {
-  const m = buildLashes(x.line, x.lashes, true);
+  const m = buildLashes(x.line, x.lashes, x.rows, true);
   if (!m.indices.length) throw new Error('No lashes to export');
   if (m.colours.length > MAX_LASH_COLOURS) throw new Error(`Lashes can use up to ${MAX_LASH_COLOURS} colours`);
   const partId = newId(`${x.creator}:lashes:${x.name}`);
@@ -107,13 +108,13 @@ export function lashResources(x: LashExport): Resource[] {
   const textureId = newId(`${partId}:texture`);
   const regionId = geomKey.instance;
 
-  // Per-vertex game data from the lash-line point each strand grows from.
+  // Per-vertex game data from the skin each strand grows from.
   const n = m.positions.length / 3;
   const bones: number[] = [];
   const boneIdx = new Uint8Array(n * 4), boneWeight = new Uint8Array(n * 4);
   const uv0 = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), tags = new Uint32Array(n);
   for (let v = 0; v < n; v++) {
-    const src = x.line[m.source[v].side][m.source[v].point];
+    const src = m.source[v];
     const ws = src.bones.slice(0, 4);
     const total = ws.reduce((s, [, w]) => s + w, 0) || 1;
     let left = 255;

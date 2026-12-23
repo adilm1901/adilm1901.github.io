@@ -14,13 +14,14 @@ import { Vector3 } from 'three';
 import { writePackage, type Resource } from './pack/dbpf';
 import { itemResources } from './pack/makeup';
 import { lashResources, MAX_LASH_COLOURS } from './lashes/lashExport';
-import type { Lash } from './lashes/lashGeometry';
+import type { Lash, LashRow as LashTier } from './lashes/lashGeometry';
 import type { LashLine } from './ripper/lashLine';
 
 /** What the export needs from lash mode. */
 export interface LashSource {
   line: LashLine | null;
   lashes: Lash[];
+  rows: LashTier[];
 }
 
 interface LashRow {
@@ -234,9 +235,9 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
       }
       const resources: Resource[] = items.flatMap((i) => itemResources(i, who));
       if (withLashes && lashRow) {
-        const { line, lashes } = lashSource();
+        const { line, lashes, rows: tiers } = lashSource();
         if (new Set(lashes.map((l) => l.color)).size > MAX_LASH_COLOURS) throw new Error(`lashes can use up to ${MAX_LASH_COLOURS} colours in one item`);
-        resources.push(...lashResources({ name: lashRow.name.trim() || 'Lashes', creator: who, line: line!, lashes, thumbnail: await encodeThumbnail(lashRow.thumb) }));
+        resources.push(...lashResources({ name: lashRow.name.trim() || 'Lashes', creator: who, line: line!, lashes, rows: tiers, thumbnail: await encodeThumbnail(lashRow.thumb) }));
       }
       const pkg = await writePackage(resources);
       const count = items.length + (withLashes ? 1 : 0);
