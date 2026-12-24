@@ -1,8 +1,9 @@
-// Lash export test: build a lash set on the dumped Sim, then read every resource back with the ripper's readers.
+// Lash export test: build a lash set on the dumped Sim, then read every resource back with the ripper's readers. RIBBON=1 tests the older format.
 import { readFile, writeFile } from 'node:fs/promises';
 import type { LashLine } from '../src/ripper/lashLine';
 import { LASH_DEFAULTS, PRESETS, type Lash, type LashRow } from '../src/lashes/lashGeometry';
-import { lashResources } from '../src/lashes/lashExport';
+import { LASH_TAG, lashResources } from '../src/lashes/lashExport';
+import { ribbonResources } from '../src/lashes/ribbonExport';
 import { parseGeom } from '../src/ripper/formats';
 import { decodeRLE2 } from '../src/ripper/textures';
 import { readCasp, CASP_TYPE } from '../src/pack/casp';
@@ -10,11 +11,12 @@ import { writePackage } from '../src/pack/dbpf';
 import { Package } from '../src/ripper/dbpf';
 import { nodeSource } from './nodeSource';
 const line = JSON.parse(await readFile('public/local/test-sim_lashline.json', 'utf8')) as LashLine;
-const rows: LashRow[] = [{ id: 1, height: 0 }, { id: 2, height: 2 }];
+const rows: LashRow[] = [{ id: 1, height: 0 }, { id: 2, height: 2 }, { id: 3, height: 0, lid: 'lower' }];
 const lashes: Lash[] = [];
 let id = 1;
 for (const side of ['left', 'right'] as const) for (let i = 0; i < 14; i++) lashes.push({ id: id++, side, t: 0.04 + i * 0.07, ...LASH_DEFAULTS, row: i % 5 ? 1 : 2, preset: PRESETS[i % 4].id, color: i < 10 ? '#1a1414' : '#6a2a8a' });
-const res = lashResources({ name: 'Test set', creator: 'Tester', line, lashes, rows });
+for (const side of ['left', 'right'] as const) for (let i = 0; i < 6; i++) lashes.push({ id: id++, side, t: 0.1 + i * 0.16, ...LASH_DEFAULTS, length: 0.6, row: 3, preset: PRESETS[i % 4].id });
+const res = (process.env.RIBBON ? ribbonResources : lashResources)({ name: 'Test set', creator: 'Tester', line, lashes, rows });
 for (const r of res) console.log(r.type.toString(16).padStart(8, '0'), r.group.toString(16), r.instance, r.data.length, 'B');
 const geomRes = res.find((r) => r.type === 0x015a1849)!;
 const g = parseGeom(geomRes.data);
@@ -23,9 +25,14 @@ let maxIdx = 0; for (const i of g.indices) maxIdx = Math.max(maxIdx, i);
 let badW = 0; for (let v = 0; v < n; v++) { let s = 0; for (let k = 0; k < 4; k++) s += g.boneWeight![v * 4 + k]; if (Math.abs(s - 1) > 0.01) badW++; }
 let u = [1, 1, 0, 0]; for (let i = 0; i < g.uvs.length; i += 2) u = [Math.min(u[0], g.uvs[i]), Math.min(u[1], g.uvs[i + 1]), Math.max(u[2], g.uvs[i]), Math.max(u[3], g.uvs[i + 1])];
 console.log('GEOM v', g.version, 'shader', g.shader.toString(16), 'verts', n, 'tris', g.indices.length / 3, 'max index', maxIdx, 'bones', g.boneHashes.map((h) => h.toString(16)).join(','), 'bad weight sums', badW, 'uv0 box', u.map((x) => x.toFixed(4)).join(','), 'tags', [...new Set(g.tags)].length);
+if (g.tags!.some((t) => (t & 0xff00ffff) >>> 0 !== LASH_TAG || ((t >> 16) & 255) > 0x3f)) throw new Error('Lash tag is wrong: lashes would ignore the face shape in game');
+if (g.stitchUv1.size !== n || [...g.stitchUv1].some(([v, uv]) => uv[0] !== g.uv1![v * 2] || uv[1] !== g.uv1![v * 2 + 1])) throw new Error('UV stitches do not match uv1');
+if (!g.uv1!.some((x) => x !== 0)) throw new Error('uv1 is empty');
 const tex = decodeRLE2(res.find((r) => r.type === 0x3453cf95)!.data);
-const px = (x: number, y: number) => [...tex.rgba.subarray((y * 1024 + x) * 4, (y * 1024 + x) * 4 + 4)];
-console.log('texture', tex.width, tex.height, 'strip0 centre', px(512 + 8, 190), 'strip1 centre', px(512 + 24, 190), 'outside', px(100, 100));
+const px = (x: number, y: number) => [...tex.rgba.subarray((y * tex.width + x) * 4, (y * tex.width + x) * 4 + 4)];
+let painted = 0, stray = 0; for (let y = 0; y < tex.height; y++) for (let x = 0; x < tex.width; x++) if (tex.rgba[(y * tex.width + x) * 4 + 3]) (x >= tex.width / 2 && x < tex.width * 0.75 && y >= tex.height / 16 && y < tex.height / 8 ? painted++ : stray++);
+console.log('texture', tex.width, tex.height, 'painted px', painted, 'outside the glasses area', stray, 'corner', px(100, 100));
+if (!painted || stray) throw new Error('Lashes are painted in the wrong place');
 const c = readCasp(res.find((r) => r.type === CASP_TYPE)!.data);
 if (![65, 66, 68, 70, 96, 109, 111].every((k) => c.tags.some((t) => t.category === k))) throw new Error('CAS would hide this: a tag category is missing');
 console.log('CASP', c.name, 'tags', c.tags.length, 'uvOverride', c.uvOverride, 'bt', c.bodyType, 'ageGender', c.ageGender.toString(16), 'sortLayer', c.sortLayer, 'lods', JSON.stringify(c.lods), 'tex', c.textureIndex, 'region', c.regionMapIndex, 'links', c.links.map((l) => l.type.toString(16)).join(','));

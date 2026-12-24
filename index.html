@@ -34,7 +34,7 @@
         <div class="rail-label">Skin</div>
         <div id="rail-details"></div>
         <div class="rail-label">Lashes</div>
-        <button class="cat" id="lashCat" title="Lash tech: place lash clusters along the upper lash line"><span class="blob" data-icon="lash"></span><span>Lashes</span></button>
+        <button class="cat" id="lashCat" title="Lash tech: place lash clusters along the upper and lower lash lines"><span class="blob" data-icon="lash"></span><span>Lashes</span></button>
       </nav>
 
       <main id="viewport">
@@ -122,8 +122,8 @@
           <div class="slider-row"><span>Length</span><input id="lashLength" class="cute-range" type="range" min="0.2" max="2.2" step="0.01" value="1" /><output id="lashLengthOut"></output></div>
           <div class="slider-row" title="Extra width at the base; less effect towards the tip"><span>Thickness</span><input id="lashThickness" class="cute-range" type="range" min="0" max="3" step="0.01" value="0.4" /><output id="lashThicknessOut"></output></div>
           <div class="slider-row" title="Lean towards the inner (−) or outer (+) corner"><span>Angle</span><input id="lashAngle" class="cute-range" type="range" min="-60" max="60" step="1" value="0" /><output id="lashAngleOut"></output></div>
-          <div class="slider-row" title="How far the lash curls up"><span>Curl</span><input id="lashCurl" class="cute-range" type="range" min="0" max="1.5" step="0.01" value="0.5" /><output id="lashCurlOut"></output></div>
-          <div class="lash-rows-head"><span>Rows</span><button class="mini-btn" id="lashAddRow" title="Add another row of lashes above (up to 5)">Add row</button></div>
+          <div class="slider-row" title="How far the lashes curl up. Shared by every lash in the row: add a row for a different curl"><span>Curl</span><input id="lashCurl" class="cute-range" type="range" min="0" max="1.5" step="0.01" value="0.5" /><output id="lashCurlOut"></output></div>
+          <div class="lash-rows-head"><span>Rows</span><button class="mini-btn" id="lashAddRow" title="Add another row on the same lid as the selected row (up to 6 rows in all)">Add row</button></div>
           <ul class="lash-rows" id="lashRows"></ul>
           <div class="sub-actions">
             <button class="mini-btn" id="lashColourAll" title="Give every lash the current colour">Colour all</button>

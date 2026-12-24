@@ -405,7 +405,7 @@ dialog.exporter { width: min(600px, 94vw); }
 #viewport canvas.over-head { cursor: none; }
 .lash-rows-head { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; font-size: 13px; font-weight: 700; }
 .lash-rows { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
-.sub-row.lash-row { grid-template-columns: 44px 1fr 54px 28px; padding-left: 10px; }
+.sub-row.lash-row { grid-template-columns: 54px 1fr 54px 28px; padding-left: 10px; }
 .lash-row .mini-btn { padding: 5px; justify-content: center; }
 .lash-row .mini-btn svg { width: 13px; height: 13px; }
 .lash-card .slider-row output { white-space: nowrap; min-width: 48px; }

@@ -13,7 +13,7 @@ import { HeadScene } from './scene';
 import { Vector3 } from 'three';
 import { writePackage, type Resource } from './pack/dbpf';
 import { itemResources } from './pack/makeup';
-import { lashResources, MAX_LASH_COLOURS } from './lashes/lashExport';
+import { lashResources } from './lashes/lashExport';
 import type { Lash, LashRow as LashTier } from './lashes/lashGeometry';
 import type { LashLine } from './ripper/lashLine';
 
@@ -123,7 +123,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
     info.className = 'row';
     info.innerHTML = '<span class="sw"></span><small></small>';
     (info.firstElementChild as HTMLElement).style.background = colours[0];
-    info.lastElementChild!.textContent = `${lashes.length} lash clusters · ${colours.length} colour${colours.length > 1 ? 's' : ''} · CAS: Accessories › Glasses (${line?.gender === 'male' ? 'masculine' : 'feminine'} frame, teen to elder)`;
+    info.lastElementChild!.textContent = `${lashes.length} lash clusters · ${colours.length} colour${colours.length > 1 ? 's' : ''} · CAS: Accessories › Glasses (${line?.gender === 'male' ? 'masculine' : 'feminine'} frame, teen to elder)${line?.anchors ? '' : '. For the best fit in game, upload this Sim again: it was loaded before lashes learned to follow the face shape.'}`;
     fields.append(row1, info);
     li.append(tick, thumbImg(r.thumb, 'Lashes thumbnail'), fields);
     return li;
@@ -238,7 +238,6 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
       const resources: Resource[] = items.flatMap((i) => itemResources(i, who));
       if (withLashes && lashRow) {
         const { line, lashes, rows: tiers } = lashSource();
-        if (new Set(lashes.map((l) => l.color)).size > MAX_LASH_COLOURS) throw new Error(`lashes can use up to ${MAX_LASH_COLOURS} colours in one item`);
         resources.push(...lashResources({ name: lashRow.name.trim() || 'Lashes', creator: who, line: line!, lashes, rows: tiers, thumbnail: await encodeThumbnail(lashRow.thumb) }));
       }
       const pkg = await writePackage(resources);

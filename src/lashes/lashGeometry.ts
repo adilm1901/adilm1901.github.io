@@ -2,12 +2,12 @@
  * Lash clusters as geometry: plain arrays, shared by the 3D preview and the
  * Sims 4 mesh exporter, so what you place is exactly what gets exported.
  *
- * A cluster sits at a point on the upper lash line. Each strand is a ribbon
+ * A cluster sits at a point on a lash line. Each strand is a ribbon
  * that leaves the lid going forward, curls upward, and tapers to a point.
  * Thickness adds width mostly at the base, fading to nothing at the tip, like
  * a real lash that's thick at the root.
  */
-import { LID_STEP, lidFrame, type LashLine, type LashPoint, type SkinPoint } from '../ripper/lashLine';
+import { LID_STEP, lidFrame, type LashLine, type LashPoint, type LidLines, type SkinPoint } from '../ripper/lashLine';
 
 export type LashPreset = 'single' | 'dual' | 'triple' | 'wispy';
 
@@ -45,11 +45,15 @@ export const PRESETS: { id: LashPreset; name: string; strands: Strand[] }[] = [
   },
 ];
 
-/** A row of lashes: everything in it snaps to the same height above the lash line. */
+/** A row of lashes: everything in it snaps to the same distance from the lash line. */
 export interface LashRow {
   id: number;
-  /** Millimetres above the lash line. */
+  /** Which lid it's on (upper if not given). */
+  lid?: 'lower';
+  /** Millimetres from the lash line, away from the eye. */
   height: number;
+  /** Curl of the row's sheet (a sheet has one curl; ribbons use each lash's own). */
+  curl?: number;
 }
 
 export interface Lash {
@@ -83,7 +87,7 @@ export const LASH_DEFAULTS: Omit<Lash, 'id' | 'side' | 't' | 'twin' | 'row'> = {
 };
 
 /** Sizes in game units (metres). */
-const BASE_LENGTH = 0.009;
+export const BASE_LENGTH = 0.009;
 // Wider than real lashes: Sims are viewed from far off, and CC lashes are drawn bold too.
 const TIP_WIDTH = 0.00008;
 const ROOT_WIDTH = 0.0004;
@@ -91,6 +95,9 @@ const THICK_EXTRA = 0.0006;
 /** How fast the extra width fades towards the tip (1 = evenly; higher = more of it at the root). */
 const THICK_FADE = 1.4;
 const SEGMENTS = 6;
+/** Cross-sections in a strand, and its vertices: two per cross-section, front and back. */
+export const STRAND_RUNGS = SEGMENTS + 1;
+export const STRAND_VERTS = STRAND_RUNGS * 4;
 
 type V3 = [number, number, number];
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -99,8 +106,14 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const norm = (a: V3): V3 => scale(a, 1 / (Math.hypot(...a) || 1));
 const rad = (d: number) => (d * Math.PI) / 180;
 
-/** The lid at one lash-line point, `mm` above the line: on the skin, or straight up/down where there's none. */
-function lidPoint(points: LashPoint[], i: number, mm: number, rest: boolean): { at: V3; skin: SkinPoint } {
+/** The lash lines a row sits on, and which way is away from the eye: up (1) or down (-1). Null if this head has none. */
+export function lidOf(line: LashLine, row: LashRow | undefined): { lines: LidLines; dir: 1 | -1 } | null {
+  if (row?.lid !== 'lower') return { lines: line, dir: 1 };
+  return line.lower ? { lines: line.lower, dir: -1 } : null;
+}
+
+/** The lid at one lash-line point, `mm` away from the line (`dir` from lidOf): on the skin, or straight up/down where there's none. */
+export function lidPoint(points: LashPoint[], i: number, mm: number, rest: boolean, dir: 1 | -1 = 1): { at: V3; skin: SkinPoint } {
   const pt = points[i];
   const pos = (s: SkinPoint) => (rest ? s.rest : s.p);
   const rings: SkinPoint[] = [pt, ...(pt.up ?? [])];
@@ -108,22 +121,22 @@ function lidPoint(points: LashPoint[], i: number, mm: number, rest: boolean): { 
   if (f <= 0 || f >= rings.length - 1) {
     const end = f <= 0 ? pt : rings[rings.length - 1];
     const over = f <= 0 ? f : f - (rings.length - 1);
-    return { at: add(pos(end), [0, 1, 0], over * LID_STEP), skin: end };
+    return { at: add(pos(end), [0, dir, 0], over * LID_STEP), skin: end };
   }
   const k = Math.floor(f);
   return { at: add(scale(pos(rings[k]), 1 - (f - k)), pos(rings[k + 1]), f - k), skin: rings[Math.round(f)] };
 }
 
-/** One spot at t along the line and `mm` above it, on the unmorphed (`rest`) or this Sim's head. */
-export function linePoint(points: LashPoint[], t: number, mm: number, rest: boolean): { at: V3; along: V3; skin: SkinPoint } {
+/** One spot at t along the line and `mm` away from it, on the unmorphed (`rest`) or this Sim's head. */
+export function linePoint(points: LashPoint[], t: number, mm: number, rest: boolean, dir: 1 | -1 = 1): { at: V3; along: V3; skin: SkinPoint } {
   const f = Math.min(1, Math.max(0, t)) * (points.length - 1);
   const i = Math.min(points.length - 2, Math.floor(f));
   const k = f - i;
-  const a = lidPoint(points, i, mm, rest), b = lidPoint(points, i + 1, mm, rest);
+  const a = lidPoint(points, i, mm, rest, dir), b = lidPoint(points, i + 1, mm, rest, dir);
   return { at: add(scale(a.at, 1 - k), b.at, k), along: norm(add(b.at, a.at, -1)), skin: k < 0.5 ? a.skin : b.skin };
 }
 
-const lineLength = (points: LashPoint[]) => points.reduce((s, p, i) => (i ? s + Math.hypot(...add(p.rest, points[i - 1].rest, -1)) : 0), 0);
+export const lineLength = (points: LashPoint[]) => points.reduce((s, p, i) => (i ? s + Math.hypot(...add(p.rest, points[i - 1].rest, -1)) : 0), 0);
 
 export interface LashMesh {
   positions: number[];
@@ -149,11 +162,18 @@ export interface StrandShape {
   widths: number[];
 }
 
-/** Centre lines of a cluster's strands (also what the pointer is matched against). */
+/** A lash's pitch in degrees, `u` of the way to its tip: leaves the lid tilted up, then curls further up. */
+export const pitchAt = (curl: number, u: number) => 20 + curl * 70 * u * u;
+
+/** A lash's width `u` of the way to its tip. */
+export const widthAt = (u: number, thickness: number, scale = 1) => scale * (TIP_WIDTH + (ROOT_WIDTH - TIP_WIDTH) * (1 - u) + THICK_EXTRA * thickness * (1 - u) ** THICK_FADE);
+
+/** Centre lines of a cluster's ribbons (upper lids only: ribbons have no lower lashes). */
 export function strandsOf(line: LashLine, lash: Lash, rows: LashRow[], rest: boolean): StrandShape[] {
   const points = line[lash.side];
-  if (points.length < 2) return [];
-  const mm = rows.find((r) => r.id === lash.row)?.height ?? 0;
+  const row = rows.find((r) => r.id === lash.row);
+  if (points.length < 2 || row?.lid === 'lower') return [];
+  const mm = row?.height ?? 0;
   const { strands } = PRESETS.find((p) => p.id === lash.preset)!;
   // Wide clusters keep their whole base on the lid: near a corner they stop short instead of piling up.
   const total = lineLength(points);
@@ -174,11 +194,11 @@ export function strandsOf(line: LashLine, lash: Lash, rows: LashRow[], rest: boo
     let p = at;
     for (let s = 0; s <= SEGMENTS; s++) {
       const u = s / SEGMENTS;
-      const pitch = rad(20 + lash.curl * 70 * u * u);
+      const pitch = rad(pitchAt(lash.curl, u));
       const d = norm(add(scale(fwd, Math.cos(pitch)), up, Math.sin(pitch)));
       centre.push(p);
       dirs.push(d);
-      widths.push((strand.width ?? 1) * (TIP_WIDTH + (ROOT_WIDTH - TIP_WIDTH) * (1 - u) + THICK_EXTRA * lash.thickness * (1 - u) ** THICK_FADE));
+      widths.push(widthAt(u, lash.thickness, strand.width));
       p = add(p, d, len / SEGMENTS);
     }
     return { centre, dirs, side, skin, widths };

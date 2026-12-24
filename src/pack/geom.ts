@@ -5,7 +5,7 @@
  *   RCOL: version 3, 1 internal key (this mesh), chunk position + size
  *   "GEOM" v14 | offset+size of the texture-key list | shader | MTNF material
  *   merge group, sort order, vertex count, vertex format, vertices
- *   1 sub-mesh, u16 indices | 0 UV stitches, 0 seam stitches, 0 slot rays
+ *   1 sub-mesh, u16 indices | UV stitches, 0 seam stitches, 0 slot rays
  *   bone hashes | texture-key list (what the material's texture params index)
  *
  * Vertex format = EA's for glasses: position, normal, uv0 (texture), uv1
@@ -45,6 +45,11 @@ export interface GeomData {
   indices: Uint16Array | number[];
   /** FNV-32 hashes of bone names. */
   bones: number[];
+  /**
+   * List each vertex's uv1 as a UV stitch too, twice, as glasses and CC lashes
+   * do for vertices that share a spot (ours all do: every ribbon has a back).
+   */
+  stitchUv1?: boolean;
 }
 
 /** SimGlass material, as on EA's glasses (FNV-32 names; unnamed ones are EA's defaults). */
@@ -155,7 +160,16 @@ export function writeGeom(g: GeomData): Uint8Array {
   w.u8(2); // u16 indices
   w.i32(g.indices.length);
   for (const i of g.indices) w.u16(i);
-  w.i32(0); // UV stitches
+  w.i32(g.stitchUv1 ? n : 0); // UV stitches: vertex, count, then that many UVs
+  if (g.stitchUv1)
+    for (let v = 0; v < n; v++) {
+      w.i32(v);
+      w.i32(2);
+      for (let k = 0; k < 2; k++) {
+        w.f32(g.uv1[v * 2]);
+        w.f32(g.uv1[v * 2 + 1]);
+      }
+    }
   w.i32(0); // seam stitches
   w.i32(0); // slot rays
   w.i32(g.bones.length);

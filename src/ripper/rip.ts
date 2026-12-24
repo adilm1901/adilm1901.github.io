@@ -196,6 +196,8 @@ export async function ripHead(g: GameFiles, sim: SaveSim, onStep?: (msg: string)
   }
   // Keep the original positions to weld normals across UV seams later.
   const rest = geoms.map(({ geom }) => new Float32Array(geom.positions));
+  // What blend shapes alone add to each vertex: lashes need it (see lashes/lashFollow.ts).
+  const blend = rest.map((r) => new Float32Array(r.length));
 
   // ---- 2. Sculpts and face sliders ----------------------------------------------------
   step('Applying sculpts and sliders');
@@ -230,7 +232,11 @@ export async function ripHead(g: GameFiles, sim: SaveSim, onStep?: (msg: string)
       const f = await g.read(T.BGEO, bgeoKey.instance, bgeoKey.group);
       if (f) {
         const b = parseBgeo(f.data);
-        for (const { geom } of geoms) if (applyBgeo(geom, b, weight) > 0) used = true;
+        geoms.forEach(({ geom }, i) => {
+          const before = new Float32Array(geom.positions);
+          if (applyBgeo(geom, b, weight) > 0) used = true;
+          for (let k = 0; k < before.length; k++) blend[i][k] += geom.positions[k] - before[k];
+        });
       }
     }
     if (bondKey) {
@@ -364,7 +370,7 @@ export async function ripHead(g: GameFiles, sim: SaveSim, onStep?: (msg: string)
     indices: geom.indices,
   }));
   // Where lashes go: each upper eyelid's edge, with the lid's rig data (see lashLine.ts).
-  const lashLine = findLashLine(geoms.map(({ geom }, i) => ({ geom, rest: rest[i], normals: meshes[i].normals })));
+  const lashLine = findLashLine(geoms.map(({ geom }, i) => ({ geom, rest: rest[i], normals: meshes[i].normals, blend: blend[i] })));
   if (lashLine) lashLine.gender = sim.gender === FEMALE ? 'female' : 'male';
   if (!lashLine) notes.push("Couldn't find the eyelid edges, so lash mode isn't available for this Sim.");
   return {

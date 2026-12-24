@@ -1,19 +1,23 @@
 /**
- * Lash tech mode: lash clusters along the Sim's upper lash lines.
+ * Lash tech mode: lash clusters along the Sim's upper and lower lash lines.
  *
  * Three modes for the left button (a click; dragging always moves the view):
  *  - Place: a see-through cluster shows where the next one goes. It's always
- *    on the lash line, at the height of the row picked in the panel.
+ *    on the lash line of the row picked in the panel (upper or lower lid).
  *  - Adjust: click a cluster, then the sliders and colours change that one.
  *  - Remove: the cluster under the pointer turns red; click deletes it.
  * With Mirror on, all three act on the matching cluster on the other eye too.
+ *
+ * Lashes are shown as the painted sheets that get exported (lashSheet.ts),
+ * shaped the way the game will shape them on this Sim. A sheet has one curl,
+ * so the Curl slider belongs to the row.
  */
 import * as THREE from 'three';
 import { ICONS } from '../icons';
 import type { LashLine } from '../ripper/lashLine';
 import { HELPER_LAYER, type HeadScene } from '../scene';
-import { MAX_LASH_COLOURS } from './lashExport';
-import { buildLashes, LASH_DEFAULTS, linePoint, strandsOf, type Lash, type LashPreset, type LashRow } from './lashGeometry';
+import { LASH_DEFAULTS, lidOf, linePoint, type Lash, type LashPreset, type LashRow } from './lashGeometry';
+import { buildSheets, hairLines, sheetPreview, type PaintOptions } from './lashSheet';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -22,7 +26,11 @@ const PICK_LINE_PX = 55;
 const PICK_LASH_PX = 9;
 /** Moving further than this between press and release is a drag, not a click. */
 const CLICK_PX = 4;
-const MAX_ROWS = 5;
+const MAX_ROWS = 6;
+/** Lower lashes are shorter: where the Length slider starts for them. */
+const LOWER_LENGTH = 0.6;
+/** What a freshly loaded head starts with. */
+const startRows = (line: LashLine | null): LashRow[] => [{ id: 1, height: 0 }, ...(line?.lower ? [{ id: 2, height: 0, lid: 'lower' as const }] : [])];
 const MAX_HEIGHT = 6;
 
 type Mode = 'place' | 'adjust' | 'remove';
@@ -36,7 +44,7 @@ interface State {
 }
 
 const HINTS: Record<Mode, string> = {
-  place: 'Hover near an upper lid to preview, click to place. Lashes always sit on the lash line, at the selected row\'s height.',
+  place: 'Pick an Upper or Lower row, hover near that lid to preview, click to place. Lashes always sit on the lash line.',
   adjust: 'Click a cluster, then change it with the sliders and colours.',
   remove: 'Hover a cluster to highlight it, click to delete it. Undo brings it back.',
 };
@@ -47,6 +55,9 @@ const SLIDERS: { id: string; key: 'length' | 'thickness' | 'angle' | 'curl'; fmt
   { id: 'lashAngle', key: 'angle', fmt: (v) => `${v > 0 ? '+' : ''}${v}°` },
   { id: 'lashCurl', key: 'curl', fmt: (v) => `${Math.round(v * 100)}%` },
 ];
+
+/** A see-through material for painted sheets, seen from both sides. */
+const sheetMaterial = (opacity = 1) => new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
 
 const other = (side: 'left' | 'right') => (side === 'left' ? 'right' : 'left');
 
@@ -60,7 +71,7 @@ function toSegment(p: XY, a: XY, b: XY): { d: number; k: number } {
 export class LashMode {
   active = false;
   lashes: Lash[] = [];
-  rows: LashRow[] = [{ id: 1, height: 0 }];
+  rows: LashRow[] = startRows(null);
   private row = 1;
   private mode: Mode = 'place';
   private selected: number | null = null;
@@ -68,8 +79,9 @@ export class LashMode {
   private hot: number | null = null;
   /** Where the next cluster would go (Place). */
   private spot: Spot | null = null;
-  private settings: Settings = { ...LASH_DEFAULTS };
-  private nextId = 2;
+  /** What the next cluster gets. Only the length (and a row's curl) differs between lids. */
+  private defaults = { upper: { ...LASH_DEFAULTS } as Settings, lower: { ...LASH_DEFAULTS, length: LOWER_LENGTH } as Settings };
+  private nextId = 3;
   private line: LashLine | null = null;
 
   private pointer: XY | null = null;
@@ -80,10 +92,12 @@ export class LashMode {
   private lastEdit = { key: '', at: 0 };
 
   private group = new THREE.Group();
-  private mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 }));
+  private mesh = new THREE.Mesh(new THREE.BufferGeometry(), sheetMaterial());
+  /** Centre lines of the shown lashes, to match the pointer against. */
+  private hairs: ReturnType<typeof hairLines> = [];
   /** Placement preview, and the coloured overlay on a hovered or selected cluster. */
-  private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, transparent: true, opacity: 0.6 }));
-  private glow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x22b3a3 }));
+  private ghost = new THREE.Mesh(new THREE.BufferGeometry(), sheetMaterial(0.6));
+  private glow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   private dots = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.0004, 12, 8), new THREE.MeshBasicMaterial({ color: 0x22b3a3, depthTest: false, transparent: true })));
   private raycaster = new THREE.Raycaster();
 
@@ -118,6 +132,10 @@ export class LashMode {
       if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
       if (this.selected !== null) this.remove(this.selected);
     });
+  }
+
+  private get settings(): Settings {
+    return this.defaults[this.rowOf(this.row).lid ?? 'upper'];
   }
 
   /** Whether the loaded head has lash lines (only uploaded Sims do). */
@@ -164,7 +182,7 @@ export class LashMode {
     if (this.view.lashLine !== this.line) {
       this.line = this.view.lashLine;
       this.lashes = [];
-      this.rows = [{ id: 1, height: 0 }];
+      this.rows = startRows(this.line);
       this.row = 1;
       this.selected = null;
       this.past = [];
@@ -212,17 +230,35 @@ export class LashMode {
   }
 
   // ---- Drawing ------------------------------------------------------------------------
-  private fill(mesh: THREE.Mesh, lashes: Lash[]): void {
+  /** Show `lashes` on a mesh; with `opts.only`, just those, on the sheets that fit them all. */
+  private fill(mesh: THREE.Mesh, lashes: Lash[], opts: PaintOptions = {}): void {
     const g = new THREE.BufferGeometry();
-    if (this.line && lashes.length) {
-      const m = buildLashes(this.line, lashes, this.rows, false);
-      const cols = m.colours.map((c) => new THREE.Color(c)); // already linear, as the shader wants
-      g.setAttribute('position', new THREE.Float32BufferAttribute(m.positions, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(m.normals, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(m.colourIndex.flatMap((i) => [cols[i].r, cols[i].g, cols[i].b]), 3));
-      g.setIndex(m.indices);
-    }
-    mesh.visible = lashes.length > 0;
+    const m = mesh.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
+    const show = !!this.line && lashes.length > 0 && opts.only?.length !== 0;
+    if (show) {
+      const built = buildSheets(this.line!, lashes, this.rows, opts);
+      const p = sheetPreview(built);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(p.positions, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(p.normals, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(p.uvs, 2));
+      g.setIndex(p.indices);
+      const { width, height, rgba } = built.image;
+      // Empty pixels take the lashes' colour, or their edges would blend towards black.
+      const edge = new THREE.Color(opts.colour ?? (opts.only ?? lashes)[0].color).getHex();
+      for (let i = 0; i < rgba.length; i += 4) if (!rgba[i + 3]) (rgba[i] = edge >> 16), (rgba[i + 1] = (edge >> 8) & 255), (rgba[i + 2] = edge & 255);
+      const t = new THREE.DataTexture(rgba, width, height);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.magFilter = THREE.LinearFilter;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.generateMipmaps = true;
+      t.anisotropy = 8;
+      t.needsUpdate = true;
+      m.map?.dispose();
+      if (!m.map) m.needsUpdate = true;
+      m.map = t;
+      if (mesh === this.mesh) this.hairs = hairLines(built);
+    } else if (mesh === this.mesh) this.hairs = [];
+    mesh.visible = show;
     mesh.geometry.dispose();
     mesh.geometry = g;
   }
@@ -235,7 +271,7 @@ export class LashMode {
     const n = this.lashes.length;
     $('lashCount').textContent = n ? `${n} cluster${n > 1 ? 's' : ''}` : 'Lash tech';
     $('lashHint').classList.toggle('warn', !this.available);
-    $('lashHint').textContent = this.available ? HINTS[this.mode] : 'Lash mode needs an uploaded Sim: use Load Sim so the app can find the eyelids.';
+    $('lashHint').textContent = this.available ? HINTS[this.mode] + (this.line?.lower ? '' : ' For lower lashes, upload this Sim again.') : 'Lash mode needs an uploaded Sim: use Load Sim so the app can find the eyelids.';
     this.changed();
   }
 
@@ -247,21 +283,26 @@ export class LashMode {
       ghosts.push(g);
       if (this.mirror()) ghosts.push({ ...g, side: other(g.side) });
     }
-    this.fill(this.ghost, ghosts);
+    this.fill(this.ghost, [...this.lashes, ...ghosts], { only: ghosts });
     const lit = this.active ? this.pair(this.hot ?? this.selected) : [];
-    (this.glow.material as THREE.MeshBasicMaterial).color.set(this.mode === 'remove' ? 0xff3b5c : 0x22b3a3);
-    this.fill(this.glow, lit);
+    this.fill(this.glow, this.lashes, { only: lit, colour: this.mode === 'remove' ? '#ff3b5c' : '#22b3a3' });
     this.dots.forEach((dot, i) => {
       const l = ghosts[i];
       dot.visible = !!l;
-      if (l) dot.position.set(...linePoint(this.line![l.side], l.t, this.height(l.row), false).at);
+      if (l) dot.position.set(...this.spotAt(l.side, l.t)!);
     });
     this.canvas.classList.toggle('lash-hot', ghosts.length > 0 || this.hot !== null);
   }
 
   // ---- Pointer ------------------------------------------------------------------------
-  private height(row: number): number {
-    return this.rows.find((r) => r.id === row)?.height ?? 0;
+  /** A spot on the selected row's lash line, on this Sim. */
+  private spotAt(side: 'left' | 'right', t: number): [number, number, number] | null {
+    const row = this.rowOf(this.row);
+    const lid = lidOf(this.line!, row);
+    return lid && linePoint(lid.lines[side], t, row.height, false, lid.dir).at;
+  }
+  private rowOf(id: number): LashRow {
+    return this.rows.find((r) => r.id === id) ?? this.rows[0];
   }
   private current(): Lash | null {
     return this.lashes.find((l) => l.id === this.selected) ?? null;
@@ -299,10 +340,12 @@ export class LashMode {
   private nearestSpot(p: XY): Spot | null {
     const toScreen = this.toScreen();
     const found: { d: number; spot: Spot }[] = [];
+    const lid = lidOf(this.line!, this.rowOf(this.row));
+    if (!lid) return null;
     for (const side of ['left', 'right'] as const) {
-      const pts = this.line![side];
+      const pts = lid.lines[side];
       const n = pts.length - 1;
-      const px = pts.map((_, i) => toScreen(linePoint(pts, i / n, this.height(this.row), false).at));
+      const px = pts.map((_, i) => toScreen(this.spotAt(side, i / n)!));
       let best = { d: Infinity, t: 0 };
       for (let i = 0; i < n; i++) {
         const { d, k } = toSegment(p, px[i], px[i + 1]);
@@ -311,28 +354,25 @@ export class LashMode {
       if (best.d < PICK_LINE_PX) found.push({ d: best.d, spot: { side, t: best.t } });
     }
     found.sort((a, b) => a.d - b.d);
-    return found.find(({ spot }) => this.inView(linePoint(this.line![spot.side], spot.t, this.height(this.row), false).at))?.spot ?? null;
+    return found.find(({ spot }) => this.inView(this.spotAt(spot.side, spot.t)!))?.spot ?? null;
   }
 
   /** The cluster whose strands pass nearest the pointer, if they're close. */
   private nearestLash(p: XY): Lash | null {
     const toScreen = this.toScreen();
     const found: { d: number; centre: number; lash: Lash; root: readonly number[] }[] = [];
-    for (const lash of this.lashes) {
-      let d = Infinity; // to the ribbon's edge (0 = on it)
+    for (const { lash, centre: line, widths } of this.hairs) {
+      let d = Infinity; // to the hair's edge (0 = on it)
       let centre = Infinity;
-      let root: readonly number[] = [];
-      for (const s of strandsOf(this.line!, lash, this.rows, false)) {
-        const px = s.centre.map(toScreen);
-        root = s.centre[0];
-        for (let i = 1; i < px.length; i++) {
-          const near = toSegment(p, px[i - 1], px[i]).d;
-          const edge = toScreen(s.centre[i - 1].map((v, k) => v + (s.side[k] * s.widths[i - 1]) / 2));
-          d = Math.min(d, Math.max(0, near - Math.hypot(edge.x - px[i - 1].x, edge.y - px[i - 1].y)));
-          centre = Math.min(centre, near);
-        }
+      const px = line.map(toScreen);
+      const across = toScreen([line[0][0] + 0.001, line[0][1], line[0][2]]);
+      const perMetre = Math.hypot(across.x - px[0].x, across.y - px[0].y) * 1000;
+      for (let i = 1; i < px.length; i++) {
+        const near = toSegment(p, px[i - 1], px[i]).d;
+        d = Math.min(d, Math.max(0, near - (widths[i - 1] * perMetre) / 2));
+        centre = Math.min(centre, near);
       }
-      if (d < PICK_LASH_PX) found.push({ d, centre, lash, root });
+      if (d < PICK_LASH_PX) found.push({ d, centre, lash, root: line[0] });
     }
     found.sort((a, b) => a.d - b.d || a.centre - b.centre);
     return found.find((f) => this.inView(f.root))?.lash ?? null;
@@ -387,20 +427,11 @@ export class LashMode {
   };
 
   // ---- Editing ------------------------------------------------------------------------
-  /** Whether one more colour fits in the export's colour strips. */
-  private colourFits(c: string, among = this.lashes): boolean {
-    const used = new Set(among.map((l) => l.color));
-    if (used.has(c) || used.size < MAX_LASH_COLOURS) return true;
-    $('lashHint').textContent = `One set of lashes can use up to ${MAX_LASH_COLOURS} colours: pick one you've used, or use Colour all.`;
-    $('lashHint').classList.add('warn');
-    return false;
-  }
-
   private add(at: Spot): void {
     const color = this.colour();
-    if (!this.colourFits(color)) return;
     this.checkpoint();
     const lash: Lash = { ...this.settings, ...at, id: this.nextId++, row: this.row, color };
+    this.rowOf(this.row).curl ??= lash.curl;
     this.lashes.push(lash);
     if (this.mirror()) this.lashes.push({ ...lash, id: this.nextId++, side: other(at.side), twin: lash.id });
     this.rebuild();
@@ -419,7 +450,15 @@ export class LashMode {
   /** A slider, preset or colour change: to the selected cluster in Adjust, else to the next one placed. */
   private apply(change: Partial<Settings>): void {
     const sel = this.pair(this.selected);
-    if (!sel.length) Object.assign(this.settings, change);
+    if (change.curl !== undefined) {
+      // One sheet, one curl: it goes to the whole row.
+      const row = this.rowOf(sel[0]?.row ?? this.row);
+      this.checkpoint(`curl${row.id}`);
+      row.curl = change.curl;
+      for (const l of this.lashes) if (l.row === row.id) l.curl = change.curl;
+      this.settings.curl = change.curl;
+      this.rebuild();
+    } else if (!sel.length) for (const d of change.length !== undefined ? [this.settings] : Object.values(this.defaults)) Object.assign(d, change);
     else {
       this.checkpoint(`${this.selected}:${Object.keys(change).join()}`);
       for (const l of sel) Object.assign(l, change);
@@ -432,7 +471,7 @@ export class LashMode {
   /** Colour picked in the main picker. */
   colourChanged(hex: string): void {
     const sel = this.pair(this.selected);
-    if (this.active && sel.length && this.colourFits(hex, this.lashes.filter((l) => !sel.includes(l)))) this.apply({ color: hex });
+    if (this.active && sel.length) this.apply({ color: hex });
   }
 
   // ---- Panel --------------------------------------------------------------------------
@@ -450,6 +489,8 @@ export class LashMode {
 
   private pickRow(id: number): void {
     this.row = id;
+    this.settings.curl = this.rowOf(id).curl ?? this.settings.curl;
+    if (!this.current()) this.loadSliders(this.settings);
     this.rebuild();
   }
 
@@ -459,7 +500,7 @@ export class LashMode {
     const ids = this.rows.map((r) => r.id).join();
     if (list.dataset.ids !== ids) {
       list.dataset.ids = ids;
-      list.replaceChildren(...this.rows.map((r, i) => this.rowItem(r.id, i)));
+      list.replaceChildren(...this.rows.map((r) => this.rowItem(r.id)));
     }
     this.rows.forEach((r, i) => {
       const li = list.children[i] as HTMLElement;
@@ -468,34 +509,35 @@ export class LashMode {
       range.value = String(r.height);
       range.style.setProperty('--p', `${((r.height + 1) / (MAX_HEIGHT + 1)) * 100}%`);
       const n = this.lashes.filter((l) => l.row === r.id).length;
-      li.querySelector('.sub-name')!.textContent = `Row ${i + 1}`;
+      const name = `${r.lid === 'lower' ? 'Lower' : 'Upper'} ${this.rows.slice(0, i + 1).filter((x) => x.lid === r.lid).length}`;
+      li.querySelector('.sub-name')!.textContent = name;
+      range.setAttribute('aria-label', `${name} distance from the lash line`);
       li.title = `${n} cluster${n === 1 ? '' : 's'}. New lashes go in the selected row.`;
       li.querySelector('output')!.textContent = `${r.height > 0 ? '+' : ''}${r.height.toFixed(1)} mm`;
-      li.querySelector('button')!.disabled = this.rows.length === 1;
+      li.querySelector('button')!.disabled = this.rows.filter((x) => x.lid === r.lid).length === 1; // each lid keeps one
     });
     $<HTMLButtonElement>('lashAddRow').disabled = this.rows.length >= MAX_ROWS;
   }
 
-  private rowItem(id: number, i: number): HTMLLIElement {
+  private rowItem(id: number): HTMLLIElement {
     const li = document.createElement('li');
     li.className = 'sub-row lash-row';
     li.onclick = () => this.pickRow(id);
     const name = Object.assign(document.createElement('span'), { className: 'sub-name' });
-    const range = Object.assign(document.createElement('input'), { type: 'range', className: 'cute-range', min: '-1', max: String(MAX_HEIGHT), step: '0.1', title: 'Height of this row above the lash line' });
-    range.setAttribute('aria-label', `Row ${i + 1} height`);
+    const range = Object.assign(document.createElement('input'), { type: 'range', className: 'cute-range', min: '-1', max: String(MAX_HEIGHT), step: '0.1', title: 'How far this row is from the lash line, away from the eye' });
     range.oninput = () => {
       this.checkpoint(`row${id}`);
       this.rows.find((r) => r.id === id)!.height = +range.value;
-      this.row = id;
-      this.rebuild();
+      this.pickRow(id);
     };
     const del = Object.assign(document.createElement('button'), { className: 'mini-btn danger', title: 'Delete this row and its lashes', innerHTML: ICONS.trash });
     del.onclick = (e) => {
       e.stopPropagation();
       this.checkpoint();
+      const { lid } = this.rowOf(id);
       this.lashes = this.lashes.filter((l) => l.row !== id);
       this.rows = this.rows.filter((r) => r.id !== id);
-      if (this.row === id) this.row = this.rows[this.rows.length - 1].id;
+      if (this.row === id) this.row = this.rows.findLast((r) => r.lid === lid)!.id;
       if (!this.current()) this.selected = null;
       this.rebuild();
     };
@@ -513,7 +555,10 @@ export class LashMode {
     $('lashAddRow').onclick = () => {
       this.checkpoint();
       const id = this.nextId++;
-      this.rows.push({ id, height: Math.min(MAX_HEIGHT, Math.max(...this.rows.map((r) => r.height)) + 1) });
+      // Another row on the same lid as the selected one, listed after the others there.
+      const { lid } = this.rowOf(this.row);
+      const same = this.rows.filter((r) => r.lid === lid);
+      this.rows.splice(this.rows.indexOf(same[same.length - 1]) + 1, 0, { id, height: Math.min(MAX_HEIGHT, Math.max(...same.map((r) => r.height)) + 1), ...(lid ? { lid } : {}) });
       this.pickRow(id);
     };
     $('lashColourAll').onclick = () => {

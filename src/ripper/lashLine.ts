@@ -1,7 +1,7 @@
 /**
- * Finds the upper lash line (the edge of each upper eyelid) on a ripped head.
+ * Finds the lash lines (the edge of each upper and lower eyelid) on a ripped head.
  *
- * The game rigs the upper eyelid's skin to b__X_UpLid__. Those vertices lie in
+ * The game rigs the upper eyelid's skin to b__X_UpLid__, the lower's to b__X_LoLid__. Those vertices lie in
  * rows across the eye; the lash line is the front edge of the lid margin (see
  * `side` below for how it's picked).
  *
@@ -27,19 +27,21 @@ export interface SkinPoint {
   tag: number;
   /** Bone hash → weight, up to 4. */
   bones: [number, number][];
+  /** How far this Sim's blend shapes move this spot (missing in older files). */
+  blend?: V3;
 }
 
 export interface LashPoint extends SkinPoint {
   /** Outward surface normal there. */
   n: V3;
   /**
-   * The lid's skin above this point, 1 mm apart (LID_STEP), for higher rows of
-   * lashes. Missing in files saved before rows existed.
+   * The lid's skin away from the eye (above an upper lid, below a lower one),
+   * 1 mm apart (LID_STEP), for raised rows of lashes. Missing in files saved before rows existed.
    */
   up?: SkinPoint[];
 }
 
-/** Spacing and number of the skin samples above the lash line (metres). */
+/** Spacing and number of the skin samples beyond the lash line (metres). */
 export const LID_STEP = 0.001;
 const LID_STEPS = 6;
 
@@ -61,13 +63,48 @@ export function lidFrame(edge: V3): { T: V3; F: V3; up: V3 } {
   return { T, F, up: [0, 1, 0] };
 }
 
-export interface LashLine {
-  /** Lashes export for this gender (teen to elder), like most CC lashes. */
-  gender?: 'female' | 'male';
+/** One pair of lids: the lash line on each eye. */
+export interface LidLines {
   /** Sim's left eye (b__L_ bones), inner corner first. */
   left: LashPoint[];
   right: LashPoint[];
+  /**
+   * The head's own points along each lash line, unsampled: lash sheets are
+   * pinned to these exactly. Missing in older files.
+   */
+  anchors?: { left: Anchor[]; right: Anchor[] };
 }
+
+/** The upper lash lines, plus everything else lashes need from the head. */
+export interface LashLine extends LidLines {
+  /** Lashes export for this gender (teen to elder), like most CC lashes. */
+  gender?: 'female' | 'male';
+  /** The lower lash lines. Missing in older files. */
+  lower?: LidLines;
+  /**
+   * Head points around the eyes on the unmorphed head and how far this Sim's
+   * blend shapes move each (flat xyz lists). The game moves accessories by
+   * the nearest of these (see lashes/lashFollow.ts). Missing in older files.
+   */
+  skin?: { rest: number[]; blend: number[] };
+}
+
+/** A head vertex on the lash line. */
+export interface Anchor extends LashPoint {
+  /** Where it is along the line, as for lashes: 0 = inner corner, 1 = outer. */
+  t: number;
+}
+
+/** One head mesh: as morphed (`geom`), as it started (`rest`), and what blend shapes alone added (`blend`). */
+export interface HeadMesh {
+  geom: Geom;
+  rest: Float32Array;
+  normals: Float32Array;
+  blend?: Float32Array;
+}
+
+/** How far around the eyes to keep head points: beyond the longest lash's nearest skin. */
+const SKIN_REACH = 0.045;
 
 const BONE = (n: string) => fnv32(n) >>> 0;
 const LIDS = {
@@ -85,8 +122,8 @@ function weightOf(g: Geom, v: number, hash: number): number {
 /** Points along one lid edge, evenly spaced by length, inner corner first. */
 const SAMPLES = 48;
 
-export function findLashLine(geoms: { geom: Geom; rest: Float32Array; normals: Float32Array }[]): LashLine | null {
-  for (const { geom: g, rest, normals } of geoms) {
+export function findLashLine(geoms: HeadMesh[]): LashLine | null {
+  for (const { geom: g, rest, normals, blend } of geoms) {
     const hashes = new Set(g.boneHashes.map((h) => h >>> 0));
     if (!hashes.has(LIDS.left.up) || !hashes.has(LIDS.right.up)) continue;
 
@@ -129,37 +166,49 @@ export function findLashLine(geoms: { geom: Geom; rest: Float32Array; normals: F
       if (outer !== null) edge.push(outer);
     };
 
-    const side = (lid: { up: number; lo: number }): LashPoint[] => {
+    const side = (lid: { up: number; lo: number }, lower = false): { points: LashPoint[]; anchors: Anchor[] } => {
       // The upper lid's vertices lie in rows across the eye (rows of the head's
       // texture layout, shared by every teen-elder head). From the bottom: the
       // waterline's underside, then the front edge of the lid margin, where
       // real lashes root. So: group by UV v, take the second row from the bottom.
+      // The lower lid mirrors this: second row from the top. Installed CC lower
+      // lashes root on exactly those points (tools/lowerSurvey.ts).
+      const [mine, theirs, order] = lower ? [lid.lo, lid.up, -1] : [lid.up, lid.lo, 1];
       const lidVerts = unique.filter((v) => {
-        const up = weightOf(g, v, lid.up);
-        return up > 0.15 && up >= weightOf(g, v, lid.lo);
+        const w = weightOf(g, v, mine);
+        return w > 0.15 && w >= weightOf(g, v, theirs);
       });
-      lidVerts.sort((a, b) => g.uvs[b * 2 + 1] - g.uvs[a * 2 + 1]);
+      lidVerts.sort((a, b) => (g.uvs[b * 2 + 1] - g.uvs[a * 2 + 1]) * order);
       const rows: number[][] = [];
       for (const v of lidVerts) {
         const row = rows[rows.length - 1];
-        if (row && g.uvs[row[0] * 2 + 1] - g.uvs[v * 2 + 1] < 0.0006) row.push(v);
+        if (row && (g.uvs[row[0] * 2 + 1] - g.uvs[v * 2 + 1]) * order < 0.0006) row.push(v);
         else rows.push([v]);
       }
       const edge = rows.find((r, i) => i >= 1 && r.length >= 4);
-      if (!edge) return [];
+      if (!edge) return { points: [], anchors: [] };
       // Inner corner first: |x| grows away from the nose on both eyes.
       edge.sort((a, b) => Math.abs(rest[a * 3]) - Math.abs(rest[b * 3]));
       extendToCorners(edge);
-      return resample(g, edge, rest, normals);
+      return resample(g, edge, rest, normals, blend, lower ? -1 : 1);
     };
-    const line = { left: side(LIDS.left), right: side(LIDS.right) };
-    if (line.left.length && line.right.length) return line;
+    const left = side(LIDS.left), right = side(LIDS.right);
+    const line: LashLine = { left: left.points, right: right.points, anchors: { left: left.anchors, right: right.anchors } };
+    if (!line.left.length || !line.right.length) continue;
+    const lowL = side(LIDS.left, true), lowR = side(LIDS.right, true);
+    if (lowL.points.length && lowR.points.length) line.lower = { left: lowL.points, right: lowR.points, anchors: { left: lowL.anchors, right: lowR.anchors } };
+    if (blend) {
+      const mids = [line.left, line.right].map((l) => l[l.length >> 1].rest);
+      const kept = unique.filter((v) => mids.some((m) => Math.hypot(...sub(at(v), m)) < SKIN_REACH));
+      line.skin = { rest: kept.flatMap(at), blend: kept.flatMap((v) => [...blend.subarray(v * 3, v * 3 + 3)]) };
+    }
+    return line;
   }
   return null;
 }
 
 /** The skin at a weighted mix of vertices (an edge or a triangle). */
-function skinAt(g: Geom, rest: Float32Array, verts: number[], w: number[]): SkinPoint {
+function skinAt(g: Geom, rest: Float32Array, blend: Float32Array | undefined, verts: number[], w: number[]): SkinPoint {
   const mix = (arr: Float32Array, size: number) => Array.from({ length: size }, (_, k) => verts.reduce((s, v, i) => s + arr[v * size + k] * w[i], 0));
   const bones = new Map<number, number>();
   verts.forEach((v, i) => {
@@ -177,11 +226,12 @@ function skinAt(g: Geom, rest: Float32Array, verts: number[], w: number[]): Skin
     uv1: g.uv1 ? (mix(g.uv1, 2) as [number, number]) : [0, 0],
     tag: g.tags?.[nearest] ?? 0,
     bones: [...bones].sort((a, b) => b[1] - a[1]).slice(0, 4),
+    ...(blend ? { blend: mix(blend, 3) as V3 } : {}),
   };
 }
 
-/** Even spacing along the polyline through `verts`, each with the lid skin above it. */
-function resample(g: Geom, verts: number[], rest: Float32Array, normals: Float32Array): LashPoint[] {
+/** Even spacing along the polyline through `verts` (and those points themselves), each with the lid skin beyond it (`dir`: 1 = above, -1 = below). */
+function resample(g: Geom, verts: number[], rest: Float32Array, normals: Float32Array, blend: Float32Array | undefined, dir: 1 | -1): { points: LashPoint[]; anchors: Anchor[] } {
   const P = (v: number): V3 => [g.positions[v * 3], g.positions[v * 3 + 1], g.positions[v * 3 + 2]];
   const len = [0];
   for (let i = 1; i < verts.length; i++) len.push(len[i - 1] + Math.hypot(...sub(P(verts[i]), P(verts[i - 1]))));
@@ -194,18 +244,20 @@ function resample(g: Geom, verts: number[], rest: Float32Array, normals: Float32
     const t = len[i] === len[i - 1] ? 0 : (d - len[i - 1]) / (len[i] - len[i - 1]);
     const a = verts[i - 1], b = verts[i];
     const n = norm([0, 1, 2].map((k) => normals[a * 3 + k] * (1 - t) + normals[b * 3 + k] * t) as V3);
-    out.push({ ...skinAt(g, rest, [a, b], [1 - t, t]), n });
+    out.push({ ...skinAt(g, rest, blend, [a, b], [1 - t, t]), n });
   }
-  climbLid(g, rest, out);
-  return out;
+  climbLid(g, rest, out, blend, dir);
+  const anchors = verts.map((v, i): Anchor => ({ ...skinAt(g, rest, blend, [v], [1]), n: [normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]], t: total ? len[i] / total : 0 }));
+  climbLid(g, rest, anchors, blend, dir);
+  return { points: out, anchors };
 }
 
 /**
- * Finds the skin 1–6 mm above each lash-line point: rays fired back at the
+ * Finds the skin 1–6 mm above (or, on a lower lid, below) each lash-line point: rays fired back at the
  * unmorphed lid from in front. The same spot in the same triangle then gives
  * its place on this Sim's own head.
  */
-function climbLid(g: Geom, rest: Float32Array, line: LashPoint[]): void {
+function climbLid(g: Geom, rest: Float32Array, line: LashPoint[], blend: Float32Array | undefined, side: 1 | -1): void {
   const at = (v: number): V3 => [rest[v * 3], rest[v * 3 + 1], rest[v * 3 + 2]];
   const mid = line[line.length >> 1].rest;
   const tris: number[][] = [];
@@ -216,7 +268,8 @@ function climbLid(g: Geom, rest: Float32Array, line: LashPoint[]): void {
   const REACH = 0.012;
   line.forEach((pt, i) => {
     const T = norm(sub(line[Math.min(line.length - 1, i + 1)].rest, line[Math.max(0, i - 1)].rest));
-    const { F, up } = lidFrame(T);
+    const { F } = lidFrame(T);
+    const up: V3 = [0, side, 0];
     pt.up = [];
     let last: SkinPoint = pt;
     for (let h = 1; h <= LID_STEPS; h++) {
@@ -238,8 +291,8 @@ function climbLid(g: Geom, rest: Float32Array, line: LashPoint[]): void {
         if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6 || d < 0 || d > REACH * 2) continue;
         if (!found || d < found.d) found = { d, tri, w: [1 - u - v, u, v] };
       }
-      // A jump of over 3 mm in one step isn't the lid any more: carry on straight up instead.
-      last = found && Math.abs(found.d - REACH) < 0.003 ? skinAt(g, rest, found.tri, found.w) : { ...last, rest: expected, p: madd(last.p, up, LID_STEP) };
+      // A jump of over 3 mm in one step isn't the lid any more: carry on straight instead.
+      last = found && Math.abs(found.d - REACH) < 0.003 ? skinAt(g, rest, blend, found.tri, found.w) : { ...last, rest: expected, p: madd(last.p, up, LID_STEP) };
       pt.up.push(last);
     }
   });

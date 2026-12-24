@@ -2,27 +2,29 @@
  * Lashes → a Sims 4 eye accessory (body type 11, "Glasses", where CC lashes go).
  *
  * Resources, mirroring how CC lashes and EA glasses are built:
- *   - GEOM: the lash ribbons on the unmorphed head, SimGlass shader, each
- *     vertex weighted to the eyelid bones like the lid point it grows from
- *     (so lashes blink and follow eye sliders) and sharing that point's
- *     displacement-map UV and tag (so face sculpts carry them along).
- *   - RLE2 texture: the full 1024×2048 CAS texture, transparent except the
- *     glasses region (x 512–768, y 128–256), where each lash colour gets a
- *     16-px strip with soft edges. Ribbons' UVs point at their colour's strip.
+ *   - GEOM: the lash mesh on the unmorphed head, SimGlass shader. Every vertex
+ *     has the eyelid bones (so lashes blink), displacement-map UV and vertex
+ *     tag (so face shapes carry them along) of the lid point it grows from.
+ *   - RLE2 texture: the full 2048×4096 CAS texture, transparent except the
+ *     glasses region, where the lashes are painted.
  *   - Region map: "eyes" region, this mesh.
  *   - CASP: glasses slot, sort layer 17100 (as CC lashes), LOD 0 only.
  * The material's own texture slots point at EA textures by ID (nothing of
  * EA's is copied); in CAS the part's texture replaces the diffuse anyway.
+ *
+ * The app exports sheets (lashSheet.ts). The older one-ribbon-per-lash format
+ * (ribbonExport.ts) uses the same packaging and is kept for later work.
  */
 import { fnv32, fnv64 } from '../ripper/bytes';
-import type { LashLine } from '../ripper/lashLine';
+import type { LashLine, SkinPoint } from '../ripper/lashLine';
 import type { Img } from '../ripper/textures';
 import { CASP_TYPE, writeCasp, type CaspFull } from '../pack/casp';
 import type { Resource } from '../pack/dbpf';
 import { GEOM_TYPE, SIM_GLASS, simGlassParams, writeGeom } from '../pack/geom';
 import { colourTag, THUMB_TYPE } from '../pack/makeup';
 import { encodeRLE2, RLE2_TYPE } from '../pack/rle2';
-import { buildLashes, type Lash, type LashRow } from './lashGeometry';
+import type { Lash, LashRow } from './lashGeometry';
+import { buildSheets, sheetMesh } from './lashSheet';
 
 const CC_GROUP = 0x80000000;
 const REGION_MAP_TYPE = 0xac16fbec;
@@ -50,33 +52,22 @@ const CAS_TAGS = [
   ...[238, 241, 244, 10265, 986, 65598].map((v) => [66, v]),
 ].map(([category, value]) => ({ category, value }));
 
-/** The glasses region of the CAS texture, in pixels of the 1024×2048 texture. */
-const TEX_W = 1024, TEX_H = 2048;
-const REGION = { x: 512, y: 128, w: 256, h: 128 };
-const STRIP = 16;
-export const MAX_LASH_COLOURS = REGION.w / STRIP;
+/**
+ * Vertex tag for lashes in the glasses slot, by byte from the top:
+ *   0b  the body slot the mesh belongs to (3 head, 2 hair, 1 hat, 11 glasses)
+ *   00  how much of the nearest head point's movement the vertex takes, 0-3f:
+ *       filled in per vertex, strongest at the root (see lashFollow.ts)
+ *   7f  displacement maps move it fully
+ * WHY it matters: heads take their shape from blend shapes keyed by vertex id,
+ * which lashes don't have. Left at 00 without anything in its place, the lid
+ * moves and the lashes stay 2-5 mm too high and too far back, so the lid hides
+ * their roots (tools/lashFit.ts, lashBuried.ts, lashCompare.ts).
+ */
+export const LASH_TAG = 0x0b007f00;
 
 function newId(seed: string): string {
   const h = fnv64(`${seed}:${Date.now()}:${Math.random()}`);
   return (parseInt(h[0], 16) | 8).toString(16) + h.slice(1);
-}
-
-/** One soft-edged strip per colour: opaque in the middle, fading over the outer pixels like a round hair. */
-function lashTexture(colours: string[]): Img {
-  const rgba = new Uint8ClampedArray(TEX_W * TEX_H * 4);
-  colours.forEach((hex, i) => {
-    const c = parseInt(hex.slice(1), 16);
-    const rgb = [(c >> 16) & 255, (c >> 8) & 255, c & 255];
-    for (let x = 1; x < STRIP - 1; x++) {
-      const edge = Math.min(x - 0.5, STRIP - 1.5 - x); // px from the strip edge
-      const a = Math.round(255 * Math.min(1, edge / 3));
-      for (let y = REGION.y; y < REGION.y + REGION.h; y++) {
-        const o = (y * TEX_W + REGION.x + i * STRIP + x) * 4;
-        rgba.set([rgb[0], rgb[1], rgb[2], a], o);
-      }
-    }
-  });
-  return { width: TEX_W, height: TEX_H, rgba };
 }
 
 /** Region map: one entry, region 0 (eyes), pointing at the mesh. */
@@ -114,10 +105,44 @@ export interface LashExport {
   thumbnail?: Uint8Array;
 }
 
+/** A lash mesh ready for the game, whichever way it was modelled. */
+export interface GameMesh {
+  positions: number[];
+  normals: number[];
+  tangents: number[];
+  /** Where each vertex samples the CAS texture. */
+  uv0: number[];
+  /** Skin each vertex takes its bones and displacement-map UV from. */
+  source: SkinPoint[];
+  /** How much of the nearest head point's movement each vertex takes, 0-3f. */
+  follow: ArrayLike<number>;
+  indices: number[];
+}
+
+/** The app's lashes: painted sheets. */
 export function lashResources(x: LashExport): Resource[] {
-  const m = buildLashes(x.line, x.lashes, x.rows, true);
-  if (!m.indices.length) throw new Error('No lashes to export');
-  if (m.colours.length > MAX_LASH_COLOURS) throw new Error(`Lashes can use up to ${MAX_LASH_COLOURS} colours`);
+  const built = buildSheets(x.line, x.lashes, x.rows);
+  if (!built.sheets.length) throw new Error('No lashes to export');
+  return packLashes(x, sheetMesh(built), sheetTexture(built.image), mainColour(x.lashes));
+}
+
+/** The CAS texture: 2048×4096 (as detailed CC lashes use), with the painted region in the glasses area. */
+function sheetTexture(region: Img): Img {
+  const [w, h] = [region.width * 4, region.height * 16];
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < region.height; y++) rgba.set(region.rgba.subarray(y * region.width * 4, (y + 1) * region.width * 4), ((h / 16 + y) * w + w / 2) * 4);
+  return { width: w, height: h, rgba };
+}
+
+/** The colour most lashes use, for the CAS swatch. */
+export function mainColour(lashes: Lash[]): string {
+  const n = new Map<string, number>();
+  for (const l of lashes) n.set(l.color, (n.get(l.color) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0][0];
+}
+
+/** Wraps a mesh and its texture as one CAS item. */
+export function packLashes(x: Omit<LashExport, 'lashes' | 'rows'>, m: GameMesh, texture: Img, main: string): Resource[] {
   const partId = newId(`${x.creator}:lashes:${x.name}`);
   const geomKey = { type: GEOM_TYPE, group: CC_GROUP, instance: newId(`${partId}:geom`) };
   const textureId = newId(`${partId}:texture`);
@@ -127,7 +152,7 @@ export function lashResources(x: LashExport): Resource[] {
   const n = m.positions.length / 3;
   const bones: number[] = [];
   const boneIdx = new Uint8Array(n * 4), boneWeight = new Uint8Array(n * 4);
-  const uv0 = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), tags = new Uint32Array(n);
+  const uv1 = new Float32Array(n * 2), tags = new Uint32Array(n);
   for (let v = 0; v < n; v++) {
     const src = m.source[v];
     const ws = src.bones.slice(0, 4);
@@ -148,13 +173,9 @@ export function lashResources(x: LashExport): Resource[] {
       boneIdx[v * 4] = bi;
       boneWeight[v * 4] = 255;
     }
-    // Texture: the vertex's colour strip, across = u, root→tip = down the strip.
-    const ci = m.colourIndex[v];
-    uv0[v * 2] = (REGION.x + ci * STRIP + 2 + m.uvs[v * 2] * (STRIP - 4)) / TEX_W;
-    uv0[v * 2 + 1] = (REGION.y + 4 + m.uvs[v * 2 + 1] * (REGION.h - 8)) / TEX_H;
     uv1[v * 2] = src.uv1[0];
     uv1[v * 2 + 1] = src.uv1[1];
-    tags[v] = src.tag;
+    tags[v] = LASH_TAG | (m.follow[v] << 16);
   }
 
   const geom = writeGeom({
@@ -167,7 +188,7 @@ export function lashResources(x: LashExport): Resource[] {
     ],
     positions: m.positions,
     normals: m.normals,
-    uv0,
+    uv0: m.uv0,
     uv1,
     tags,
     boneIdx,
@@ -175,9 +196,9 @@ export function lashResources(x: LashExport): Resource[] {
     tangents: m.tangents,
     indices: m.indices,
     bones,
+    stitchUv1: true,
   });
 
-  const main = m.colours[0];
   const colour = (0xff000000 | parseInt(main.slice(1), 16)) >>> 0;
   const tint = colourTag(colour);
   const safe = (s: string) => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'Lashes';
@@ -251,7 +272,7 @@ export function lashResources(x: LashExport): Resource[] {
   const out: Resource[] = [
     { type: CASP_TYPE, group: CC_GROUP, instance: partId, data: writeCasp(casp) },
     { ...geomKey, data: geom },
-    { type: RLE2_TYPE, group: CC_GROUP, instance: textureId, data: encodeRLE2(lashTexture(m.colours)) },
+    { type: RLE2_TYPE, group: CC_GROUP, instance: textureId, data: encodeRLE2(texture) },
     { type: REGION_MAP_TYPE, group: CC_GROUP, instance: regionId, data: regionMap(regionId, geomKey) },
   ];
   if (x.thumbnail) for (const group of [0x2, 0x102]) out.push({ type: THUMB_TYPE, group, instance: partId, data: x.thumbnail });
