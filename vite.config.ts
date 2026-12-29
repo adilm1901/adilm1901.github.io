@@ -21,6 +21,12 @@ export default defineConfig({
   base: './',
   plugins: [dropLocalFolder()],
   build: {
+    rollupOptions: {
+      input: {
+        home: resolve(import.meta.dirname, 'index.html'),
+        painter: resolve(import.meta.dirname, 'makeup-painter/index.html'),
+      },
+    },
     // three.js alone is ~600 KB, so one ~850 KB app script is expected.
     chunkSizeWarningLimit: 1000,
   },

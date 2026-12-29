@@ -1,6 +1,11 @@
 # Sims 4 Makeup Painter
 
-**Live:** <https://adilm1901.github.io/>
+**Live:** <https://adilm1901.github.io/makeup-painter/>
+
+This repo also holds the landing page at <https://adilm1901.github.io/>
+(`index.html` and `landing/`). The painter's page is `makeup-painter/index.html`.
+CognaTree, linked from the landing page, publishes itself to `/cognatree/` from
+[its own repo](https://github.com/adilm1901/cognatree).
 
 Paint makeup and skin details straight onto a 3D Sims 4 head in your browser,
 then download them as a `.package` of Create-a-Sim custom content.
@@ -60,7 +65,7 @@ npm install
 npm run dev
 ```
 
-Then open <http://localhost:5173>.
+Then open <http://localhost:5173/makeup-painter/>.
 
 ## Launching it as a website
 
@@ -109,7 +114,7 @@ when you save one.
 | Lash cluster shapes (fan spread, strand lengths) | `PRESETS` in `src/lashes/lashGeometry.ts` |
 | Lash widths, base length, curl | `TIP_WIDTH`, `ROOT_WIDTH`, `THICK_EXTRA`, `THICK_FADE`, `BASE_LENGTH`, `pitch` in `src/lashes/lashGeometry.ts` |
 | How steeply lashes leave each lid, how they follow the face | `ROOT_FLATTER`, `LOWER_FLATTER`, `followAt` in `src/lashes/lashSheet.ts` |
-| Lash slider ranges | `#lashCard` in `index.html` (row heights: `MAX_HEIGHT` in `src/lashes/lashMode.ts`) |
+| Lash slider ranges | `#lashCard` in `makeup-painter/index.html` (row heights: `MAX_HEIGHT` in `src/lashes/lashMode.ts`) |
 | Default lighting | `GAME_LIGHT` in `src/lighting.ts` |
 | Colours, spacing, fonts | `src/style.css` |
 

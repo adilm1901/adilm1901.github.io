@@ -1,0 +1,33 @@
+@import '@fontsource-variable/nunito';
+
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+  font: 17px/1.5 'Nunito Variable', system-ui, sans-serif; color: #17384a; background: #fff;
+}
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; padding: 24px max(4vw, 16px); }
+h1 { margin: 0; font-size: 32px; line-height: 1.1; font-weight: 800; }
+header p { margin: 0; flex: 1 1 260px; }
+.gh { color: inherit; font-weight: 700; padding: 10px 0; }
+
+main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; }
+.project { display: flex; flex-direction: column; color: #fff; text-decoration: none; overflow: hidden; }
+.project svg { width: 100%; flex: 1 1 300px; min-height: 220px; overflow: visible; }
+.project div { position: relative; padding: 28px max(4vw, 16px) 40px; }
+.painter { background: #22a294; }
+.painter div { background: #0e6e65; }
+.tree { background: #1f4d3a; }
+.tree div { background: #17392b; }
+h2 { margin: 0 0 8px; font-size: clamp(28px, 3vw, 40px); line-height: 1.1; font-weight: 800; }
+.project p { margin: 0 0 22px; max-width: 46ch; }
+.go { display: inline-block; padding: 11px 22px; border-radius: 999px; background: #fff; color: #17384a; font-weight: 800; }
+.project:hover .go { background: #ffe9a8; }
+.project:focus-visible { outline: 4px solid #e9b949; outline-offset: -4px; }
+
+.pill rect { fill: #fff; }
+.pill text { fill: #17392b; font-size: 21px; font-weight: 700; text-anchor: middle; }
+.old rect { fill: #e9b949; }
+.mid rect { fill: #bfe0c9; }
+
+footer { padding: 16px max(4vw, 16px); font-size: 14px; }
+@media (max-width: 640px) { main { grid-template-columns: 1fr; } .project svg { flex-basis: 240px; } }
