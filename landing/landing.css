@@ -17,13 +17,13 @@ main { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; align-c
   transition: transform .35s cubic-bezier(.3, 1.6, .5, 1), outline-offset .35s, outline-color .35s;
 }
 .disc svg { display: block; width: 100%; height: 100%; border-radius: 50%; }
-.painter .disc { background: #f6a5b4; }
+.painter .disc { background: #d5dce4; }
 .tree .disc { background: #1f4d3a; }
 h2 { margin: 0 0 4px; font-size: 23px; line-height: 1.2; font-weight: 800; }
 .project p { margin: 0; text-wrap: balance; }
 
 .project:is(:hover, :focus-visible) .disc { transform: scale(1.06); outline-offset: 8px; }
-.painter:is(:hover, :focus-visible) .disc { outline-color: #d6335c; }
+.painter:is(:hover, :focus-visible) .disc { outline-color: #56657a; }
 .tree:is(:hover, :focus-visible) .disc { outline-color: #1f4d3a; }
 .project:active .disc { transform: scale(.96); }
 

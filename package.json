@@ -1,5 +1,5 @@
 {
-  "name": "sims4-makeup-painter",
+  "name": "bareface",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@fontsource-variable/nunito": "^5.3.1",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.9.18"
   }
 }

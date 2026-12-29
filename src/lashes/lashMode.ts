@@ -98,7 +98,7 @@ export class LashMode {
   /** Placement preview, and the coloured overlay on a hovered or selected cluster. */
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), sheetMaterial(0.6));
   private glow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }));
-  private dots = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.0004, 12, 8), new THREE.MeshBasicMaterial({ color: 0x22b3a3, depthTest: false, transparent: true })));
+  private dots = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.0004, 12, 8), new THREE.MeshBasicMaterial({ color: 0x56657a, depthTest: false, transparent: true })));
   private raycaster = new THREE.Raycaster();
 
   private view: HeadScene;

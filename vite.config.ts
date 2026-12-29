@@ -27,7 +27,7 @@ export default defineConfig({
         painter: resolve(import.meta.dirname, 'makeup-painter/index.html'),
       },
     },
-    // three.js alone is ~600 KB, so one ~850 KB app script is expected.
-    chunkSizeWarningLimit: 1000,
+    // three.js alone is ~600 KB and the practice head ~100 KB, so one ~1 MB app script is expected.
+    chunkSizeWarningLimit: 1200,
   },
 });

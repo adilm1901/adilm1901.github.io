@@ -9,7 +9,7 @@
 import type { RipMesh } from './rip';
 
 export function toObj(meshes: RipMesh[]): string {
-  const lines = ['# Ripped from The Sims 4 by Makeup Painter'];
+  const lines = ['# Ripped from The Sims 4 by Bareface'];
   let base = 1;
   for (const m of meshes) {
     lines.push(`o ${m.name}`);

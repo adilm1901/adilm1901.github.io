@@ -3,15 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Paint makeup and skin details onto a 3D Sims 4 head in your browser, then export them as Create-a-Sim custom content (.package)." />
-    <title>Sims 4 Makeup Painter</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Bareface: paint makeup and skin details onto a 3D Sims 4 head in your browser, then export them as Create-a-Sim custom content (.package)." />
+    <meta name="theme-color" content="#f1f3f6" />
+    <title>Bareface: Sims 4 makeup painter</title>
   </head>
   <body>
     <div id="app">
       <!-- Top bar: brand + file actions (rarely used, so kept out of the painting area) -->
       <header class="topbar">
-        <div class="brand"><span class="logo" data-icon="sparkle"></span>Makeup Painter</div>
+        <div class="brand"><span class="logo" data-icon="bareface"></span>Bareface</div>
         <div class="top-actions">
           <details class="menu" id="loadMenu">
             <summary class="pill-btn ghost" title="Load a Sim or a head mesh"><span data-icon="head"></span><span class="txt">Load Sim</span><span class="caret"></span></summary>
@@ -38,12 +39,6 @@
       </nav>
 
       <main id="viewport">
-        <div class="welcome" id="welcome" hidden>
-          <h2>Paint makeup for your Sims</h2>
-          <p>Start with your own Sim's face: the app reads your game and saves right here in the browser. Nothing is uploaded.</p>
-          <button class="pill-btn rip-cta" id="welcomeRip"><span data-icon="head"></span>Upload your Sim</button>
-          <button class="link-btn" id="welcomeSkip">Paint on the placeholder for now</button>
-        </div>
         <div class="view-chips" role="group" aria-label="Camera">
           <button data-view="face">Face</button>
           <button data-view="eyes">Eyes</button>
@@ -58,15 +53,25 @@
           <span class="dock-sep"></span>
           <button id="mirror" class="toggle" title="Mirror strokes left/right (M)"><span data-icon="mirror"></span><small>Mirror</small></button>
           <button id="erase" class="toggle" title="Eraser (E)"><span data-icon="eraser"></span><small>Eraser</small></button>
+          <button id="turn" class="toggle" aria-pressed="false" title="Turn the head by dragging, instead of painting"><span data-icon="flip"></span><small>Turn</small></button>
           <span class="dock-sep"></span>
           <button id="clear" class="danger" title="Clear this layer"><span data-icon="trash"></span><small>Clear</small></button>
         </div>
         <p class="controls-hint" id="controlsHint">Drag on the head to paint · Drag empty space to move · Right-drag to turn · Scroll to zoom</p>
       </main>
 
+      <!-- Phones: which card the drawer shows (hidden on wide screens, where all cards show) -->
+      <nav class="sheet-tabs" aria-label="Tools">
+        <button data-tab="colour">Colour</button>
+        <button data-tab="brush">Brush</button>
+        <button data-tab="layers" id="layerTab">Layers</button>
+        <button data-tab="skin">Skin</button>
+        <button data-tab="sim">Sim</button>
+      </nav>
+
       <aside class="panel">
         <!-- Active layer -->
-        <section class="card layer-card" id="layerCard">
+        <section class="card layer-card" id="layerCard" data-sheet="layers">
           <div class="layer-head">
             <span class="layer-icon" id="layerIcon"></span>
             <div class="layer-title">
@@ -99,7 +104,7 @@
         </section>
 
         <!-- Lash tech -->
-        <section class="card lash-card" id="lashCard" hidden>
+        <section class="card lash-card" id="lashCard" data-sheet="layers" hidden>
           <div class="layer-head">
             <span class="layer-icon" data-icon="lash"></span>
             <div class="layer-title">
@@ -132,7 +137,7 @@
         </section>
 
         <!-- Colour -->
-        <section class="card">
+        <section class="card" data-sheet="colour">
           <h3>Colour</h3>
           <div class="tabs" id="paletteTabs" role="tablist"></div>
           <div class="swatches" id="swatchGrid"></div>
@@ -155,7 +160,7 @@
         </section>
 
         <!-- Brush -->
-        <section class="card" id="brushCard">
+        <section class="card" id="brushCard" data-sheet="brush">
           <h3>Brush</h3>
           <div class="seg" id="tools">
             <button data-tool="brush" title="Paint colour"><span data-icon="brush"></span>Brush</button>
@@ -175,7 +180,7 @@
         </section>
 
         <!-- Skin preview + advanced mode -->
-        <section class="card" id="skinCard">
+        <section class="card" id="skinCard" data-sheet="skin">
           <div class="card-head">
             <h3>Skintone</h3>
             <span class="tone-label" id="toneLabel"></span>
@@ -188,7 +193,7 @@
           <p class="hint" id="toneHint">See how each layer's in-game blend reacts to different skintones.</p>
         </section>
 
-        <section class="card" id="ccCard">
+        <section class="card" id="ccCard" data-sheet="sim">
           <h3>Try on installed CC</h3>
           <div class="cc-actions">
             <button class="chip-btn" id="ccMods" title="Reads your Sims 4 folder's Mods. Nothing is changed or uploaded.">Open my Mods</button>
@@ -204,7 +209,7 @@
           </div>
         </section>
 
-        <section class="card" id="lightCard">
+        <section class="card" id="lightCard" data-sheet="skin">
           <h3>Lighting</h3>
           <div class="slider-row" title="100% shows paint facing you as its own colour"><span>Brightness</span><input id="lightBrightness" class="cute-range" type="range" min="0.5" max="2" step="0.05" /><output id="lightBrightnessOut"></output></div>
           <div class="slider-row" title="How dark the sides of the face get"><span>Shadows</span><input id="lightShadows" class="cute-range" type="range" min="0" max="1" step="0.05" /><output id="lightShadowsOut"></output></div>
@@ -214,14 +219,14 @@
         </section>
 
         <!-- Sim model parts (shown once a multi-part Sim is loaded) -->
-        <section class="card" id="partsCard">
+        <section class="card" id="partsCard" data-sheet="sim">
           <div class="card-head">
             <h3>Your Sim</h3>
             <button class="icon-btn small" id="simHelp" title="How to get your Sim's model"><span data-icon="help"></span></button>
           </div>
           <button class="pill-btn rip-cta" id="openRipper"><span data-icon="head"></span>Upload your Sim</button>
           <div class="rip-report" id="ripReport" hidden></div>
-          <p class="hint" id="partsStatus">Painting on a placeholder head. Load the base Sims 4 head (or your own Sim) to paint on a real face.</p>
+          <p class="hint" id="partsStatus"></p>
           <ul class="parts" id="partsList"></ul>
           <div class="parts-actions" id="partsActions" hidden>
             <button class="chip-btn" id="flipModel"><span data-icon="flip"></span>Turn around</button>
@@ -258,6 +263,7 @@
     <dialog class="help ripper exporter" id="exportDialog">
       <h2>Export to The Sims 4</h2>
       <p class="hint">Each layer becomes its own item in Create-a-Sim. Pick which ones to include, name them and choose where they show up in game.</p>
+      <p class="warn" id="expPractice" hidden><b>These were painted on the practice head, so they won't line up on a Sim in game.</b> For makeup you can wear, load your Sim first (Load Sim, at the top), then paint.</p>
       <label class="exp-creator">Creator name <input id="expCreator" maxlength="32" placeholder="YourName" autocomplete="off" /></label>
       <ul class="exp-list" id="expList"></ul>
       <p class="exp-empty hint" id="expEmpty" hidden>Nothing painted yet: paint a layer first, then come back here.</p>
@@ -281,6 +287,7 @@
     <dialog class="help ripper" id="ripDialog">
       <h2>Upload your Sim</h2>
       <p class="hint">Reads your game and save files right here in the browser. Nothing is uploaded, and the files are only read, never changed.</p>
+      <p class="warn rip-phone">This part needs the computer you play on: phones can't open the game's folders. On here, you can paint on the practice head.</p>
       <div class="rip-step">
         <span class="num">1</span>
         <div class="grow">

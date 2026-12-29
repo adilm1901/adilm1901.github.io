@@ -70,6 +70,12 @@ export class History {
     });
   }
 
+  /** Put the sheet back as it was at begin(): the press turned out not to be a stroke. */
+  cancel(): void {
+    this.pending?.sub.ctx.putImageData(this.pending.full, 0, 0);
+    this.pending = null;
+  }
+
   /** Record a sub-layer list change that has already been applied to `layer`. */
   list(layer: Layer, before: { subs: SubLayer[]; active: number }): void {
     this.push({ kind: 'list', layer, before, after: { subs: [...layer.subs], active: layer.active } });

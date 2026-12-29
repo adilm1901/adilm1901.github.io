@@ -1,10 +1,12 @@
 import type { LashLine } from './ripper/lashLine';
 import * as THREE from 'three';
+import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import type { LayerStack } from './layers';
+import { buildDefaultHead, drawBrows } from './defaultHead';
 
 /** Render layer for on-screen helpers (previews, highlights): shown live, left out of snapshots. */
 export const HELPER_LAYER = 1;
@@ -22,7 +24,7 @@ export interface Lighting {
  * Renderer, camera, controls and the paintable head.
  *
  * Controls: RIGHT turns, MIDDLE moves, the wheel zooms towards the pointer.
- * LEFT paints on the head and moves the view elsewhere (see `leftMoves`).
+ * LEFT paints on the head and moves the view elsewhere (see `drag`).
  */
 export class HeadScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -40,9 +42,9 @@ export class HeadScene {
     this.container = container;
     this.material = material;
     this.stack = stack;
-    // alpha: the CSS backdrop (soft blue-green gradient) shows through behind the head.
+    // alpha: the CSS backdrop (soft cool grey) shows through behind the head.
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // 3x phones: same look, half the work
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
@@ -91,9 +93,14 @@ export class HeadScene {
     this.fill.groundColor.copy(this.fill.color).multiplyScalar(0.552);
   }
 
-  /** Whether a left-drag moves the view (true) or is left to the brush. Set before each press. */
-  set leftMoves(on: boolean) {
-    this.controls.mouseButtons.LEFT = on ? THREE.MOUSE.PAN : null;
+  /**
+   * What a left-drag or one finger does. Set before each press.
+   * Two fingers always zoom and move. A finger turns the head rather than
+   * moving it, because touch has no right button to turn with.
+   */
+  set drag(does: 'paint' | 'move' | 'turn') {
+    this.controls.mouseButtons.LEFT = does === 'paint' ? null : does === 'move' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.controls.touches.ONE = does === 'paint' ? null : THREE.TOUCH.ROTATE;
   }
 
   /**
@@ -191,19 +198,25 @@ export class HeadScene {
   }
 
   /**
-   * Stand-in head until the S4S export exists: a squashed UV sphere.
-   * Rotated so its UV seam sits at the back and the face is centred at u = 0.5.
+   * True while showing the built-in head (defaultHead.ts). Its texture layout
+   * isn't the game's, so exports painted on it won't line up on a Sim.
    */
-  /** True while showing the built-in placeholder (its UVs aren't the Sims 4 layout). */
   isPlaceholder = true;
 
   setPlaceholder(): void {
-    const geo = new THREE.SphereGeometry(1, 128, 96);
-    geo.rotateY(-Math.PI / 2);
-    geo.scale(0.8, 1.05, 0.9);
-    // SphereGeometry follows the classic convention (v = 0 at the bottom row), i.e. flipY = true.
-    this.setModel(new THREE.Mesh(geo), true);
+    const head = buildDefaultHead();
+    const brows = drawBrows(head); // before setModel scales it
+    this.setModel(head, true);
+    this.stack.setBrows(brows);
     this.isPlaceholder = true;
+    this.useTint(true);
+  }
+
+  /** The built-in head's lips and lash line are vertex colours; other heads bring a skin image. */
+  private useTint(on: boolean): void {
+    if (this.material.vertexColors === on) return;
+    this.material.vertexColors = on;
+    this.material.needsUpdate = true;
   }
 
   /** Meshes of the loaded model, for the "Sim parts" list (show/hide, pick the head). */
@@ -230,6 +243,10 @@ export class HeadScene {
     root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        if (o.userData.ownLook) return; // the built-in head's eyes
+        // A search tree over the triangles: finding what's under the brush is far quicker, which phones need.
+        o.geometry.boundsTree = new MeshBVH(o.geometry, { indirect: true });
+        o.raycast = acceleratedRaycast;
         o.material = this.material;
         o.frustumCulled = false; // skinned SimRipper meshes can have stale bounds
         const name = o.name || o.parent?.name || `Part ${this.parts.length + 1}`;
@@ -319,6 +336,7 @@ export class HeadScene {
         this.setModel(new OBJLoader().parse(await model.text()), true);
       }
       this.isPlaceholder = false;
+      this.useTint(false);
     }
     if (image) this.stack.setBase(await createImageBitmap(image));
     // A new head without brows (e.g. a mesh file) mustn't keep the last Sim's brows.

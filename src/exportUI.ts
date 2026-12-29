@@ -200,6 +200,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
 
   $('exportAll').onclick = () => {
     say('');
+    $('expPractice').hidden = !view.isPlaceholder;
     stack.flush();
     rows = stack.layers
       .filter(hasPaint)
@@ -218,7 +219,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
     const chosen = rows.filter((r) => r.on);
     const withLashes = !!lashRow?.on;
     if (!chosen.length && !withLashes) return;
-    const who = creator.value.trim() || 'MakeupPainter';
+    const who = creator.value.trim() || 'Bareface';
     go.disabled = true;
     try {
       say('Packing your items…');

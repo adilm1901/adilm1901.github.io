@@ -68,6 +68,8 @@ export class Painter {
   /** Set while another mode (lashes) owns the pointer. */
   paused = false;
 
+  /** Fingers on the canvas: a second one means pinch, not paint. */
+  private readonly fingers = new Set<number>();
   private pointerId: number | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
@@ -95,6 +97,10 @@ export class Painter {
   }
 
   private onDown = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      this.fingers.add(e.pointerId);
+      if (this.fingers.size > 1) return this.cancelStroke();
+    }
     // A press off the head moves the view instead (see main.ts), so it never starts a stroke.
     if (e.button !== 0 || this.pointerId !== null || this.paused || !this.overHead(e.clientX, e.clientY)) return;
     this.pointerId = e.pointerId;
@@ -121,7 +127,16 @@ export class Painter {
     }
   };
 
+  /** The first finger of a pinch leaves a dab before the second lands: take it back. */
+  private cancelStroke(): void {
+    if (this.pointerId === null) return;
+    this.pointerId = null;
+    this.history.cancel();
+    this.stack.markDirty(this.activeLayer, this.rect.clamp(TEX_W, TEX_H));
+  }
+
   private onUp = (e: PointerEvent): void => {
+    this.fingers.delete(e.pointerId);
     if (e.pointerId !== this.pointerId) return;
     this.pointerId = null;
     this.history.commit(this.rect.clamp(TEX_W, TEX_H));
@@ -176,7 +191,7 @@ export class Painter {
     return mhit.uv;
   }
 
-  /** True if this UV is on an eyeball of a real Sims head (never on the placeholder). */
+  /** True if this UV is on an eyeball of a real Sims head (never on the built-in head). */
   private onEyeball(uv: THREE.Vector2): boolean {
     if (this.view.isPlaceholder) return false;
     const p = this.uvToPx(uv);

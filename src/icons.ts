@@ -54,6 +54,7 @@ export const ICONS = {
   download: svg('<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'),
   image: svg('<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>'),
   head: svg('<path d="M12 3c-4 0-6.5 3-6.5 7 0 3 1.2 5.5 3 7v3h7v-3c1.8-1.5 3-4 3-7 0-4-2.5-7-6.5-7Z"/>'),
+  bareface: svg('<path d="M12 2.5c-4.6 0-7 3.4-7 7.8 0 5 3.4 11.2 7 11.2s7-6.2 7-11.2c0-4.4-2.4-7.8-7-7.8Z"/><path d="M7.8 10.6c.8.9 2 .9 2.8 0M13.4 10.6c.8.9 2 .9 2.8 0"/><path d="M10.2 16.2c1.1.8 2.5.8 3.6 0"/>'),
   sparkle: svg(
     '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z" fill="currentColor"/><path d="M19 15.5v4M17 17.5h4"/>',
   ),

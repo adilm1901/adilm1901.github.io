@@ -182,7 +182,7 @@ export class LayerStack {
    * ImageBitmap base would render upside-down on OBJ/DAE models (whose UVs
    * need flipY). Canvases honour it.
    */
-  setBrows(image: ImageBitmap | null): void {
+  setBrows(image: ImageBitmap | HTMLCanvasElement | null): void {
     this.browsTexture.dispose();
     this.hasBrows = !!image;
     if (image) {

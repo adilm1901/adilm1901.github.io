@@ -1,4 +1,6 @@
-# Sims 4 Makeup Painter
+# Bareface
+
+A makeup painter for The Sims 4.
 
 **Live:** <https://adilm1901.github.io/makeup-painter/>
 
@@ -11,6 +13,11 @@ Actions tab.
 Paint makeup and skin details straight onto a 3D Sims 4 head in your browser,
 then download them as a `.package` of Create-a-Sim custom content.
 
+- **Opens on a practice head**, so you can start painting straight away. It's an
+  original model, not EA's, so its texture layout isn't the game's: load your own
+  Sim before painting anything you want to wear in game (Export reminds you).
+- **Works on phones**: paint with one finger, pinch to zoom, drag beside the head
+  (or press Turn) to turn it. Loading a Sim needs the computer you play on.
 - **Paint** lipstick, eyeshadow, eyeliner, blush, face paint, freckles, beauty
   marks and skin details. Each category has up to 4 layers (opacity, show/hide,
   merge down, merge all) and uses the game's own blends, stacked in the game's
@@ -117,7 +124,10 @@ when you save one.
 | How steeply lashes leave each lid, how they follow the face | `ROOT_FLATTER`, `LOWER_FLATTER`, `followAt` in `src/lashes/lashSheet.ts` |
 | Lash slider ranges | `#lashCard` in `makeup-painter/index.html` (row heights: `MAX_HEIGHT` in `src/lashes/lashMode.ts`) |
 | Default lighting | `GAME_LIGHT` in `src/lighting.ts` |
-| Colours, spacing, fonts | `src/style.css` |
+| Colours, spacing, fonts | `src/style.css` (theme colours are the variables at the top) |
+| Phone layout | The `max-width: 760px` block in `src/style.css` |
+| The practice head's face shape | `MORPHS` in `tools/buildHead.py`, then run it to rewrite `src/data/head.json` |
+| The practice head's eyes, lips and brows | `src/defaultHead.ts` |
 
 The blend maths lives in `BLEND_GLSL` (the head's shader) in
 `src/blendModes.ts`, which reads the `TUNING` numbers, so changing a number is
@@ -134,6 +144,11 @@ of the website.
 `public/local/` is a git-ignored drop folder for files from your own game,
 such as a base head mesh for the dev server. The build leaves it out, so EA
 files never end up in `dist/`.
+
+## Credits
+
+The practice head is built from the [MakeHuman](http://www.makehumancommunity.org)
+base mesh and morph targets, released as CC0. No EA files are used in it.
 
 ## How it works (short version)
 

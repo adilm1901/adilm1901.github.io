@@ -51,6 +51,8 @@ export function createSkinMaterial(stack: LayerStack): { material: THREE.MeshSta
 
     const body = [
       'vec3 col = uSkin;',
+      // The built-in head's lips and lash line: part of the skin, so makeup covers them.
+      '#ifdef USE_COLOR\ncol *= vColor.rgb;\n#endif',
       'vec4 bt = texture2D(uBase, vMapUv);',
       'col = mix(col, bt.rgb, bt.a * uHasBase);',
       ...drawOrder.map((d) =>
@@ -63,7 +65,8 @@ export function createSkinMaterial(stack: LayerStack): { material: THREE.MeshSta
 
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${decls}`)
-      .replace('#include <map_fragment>', body);
+      .replace('#include <map_fragment>', body)
+      .replace('#include <color_fragment>', ''); // used above, under the makeup instead of over it
   };
 
   /** Push layer/skin state into uniforms. Cheap; call every frame. */

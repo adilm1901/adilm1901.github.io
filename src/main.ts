@@ -347,6 +347,21 @@ function renderPalette(): void {
   );
 }
 
+// ---- Small screens: one card at a time, picked with the tabs along the bottom ----------
+/** The open tab, or '' when the drawer is closed to give the head more room. */
+let sheet = 'colour';
+function setSheet(name: string): void {
+  sheet = name;
+  $('app').dataset.sheet = name;
+  $$<HTMLButtonElement>('.sheet-tabs button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.tab === name);
+    b.setAttribute('aria-expanded', String(b.dataset.tab === name));
+  });
+  document.querySelector('.panel')!.scrollTop = 0;
+}
+$$<HTMLButtonElement>('.sheet-tabs button').forEach((b) => (b.onclick = () => setSheet(sheet === b.dataset.tab ? '' : b.dataset.tab!)));
+setSheet(sheet);
+
 // ---- Lash tech mode --------------------------------------------------------------
 const lashMode = new LashMode(
   view,
@@ -355,16 +370,22 @@ const lashMode = new LashMode(
   () => painter.mirror,
   () => $('lashCat').classList.toggle('has-paint', lashMode?.lashes.length > 0),
 );
+const touch = matchMedia('(pointer: coarse)').matches;
+if (touch) $('controlsHint').textContent = 'Paint with a finger · Pinch to zoom · Drag beside the head to turn it';
 const PAINT_CONTROLS = $('controlsHint').textContent!;
-const LASH_CONTROLS = 'Click for lashes · Drag to move · Right-drag to turn · Scroll to zoom';
+const LASH_CONTROLS = touch ? 'Tap for lashes · Drag to turn · Pinch to zoom' : 'Click for lashes · Drag to move · Right-drag to turn · Scroll to zoom';
 let colourBeforeLashes: string | null = null;
 function setLashMode(on: boolean): void {
   lashMode.setActive(on);
+  setTurning(false);
   painter.paused = on;
   $('controlsHint').textContent = on ? LASH_CONTROLS : PAINT_CONTROLS;
   document.body.classList.toggle('lash-mode', on);
   updateCursor();
   $('lashCard').hidden = !on;
+  $('layerTab').textContent = on ? 'Lashes' : 'Layers';
+  document.querySelector<HTMLElement>('[data-tab=brush]')!.hidden = on;
+  if (sheet) setSheet(on ? 'layers' : sheet);
   $('layerCard').hidden = on;
   $('brushCard').hidden = on;
   if (on) {
@@ -391,7 +412,7 @@ $('mixToggle').onclick = () => {
 $('saveCustom').onclick = () => {
   const hex = painter.brush.color.toLowerCase();
   if (loadCustom().includes(hex)) mixNote('Already in Custom.');
-  else if (!addCustom(hex)) return mixNote(`Custom is full (${CUSTOM_MAX}). Hover a colour there and press × to make room.`);
+  else if (!addCustom(hex)) return mixNote(`Custom is full (${CUSTOM_MAX}). Press × on a colour there to make room.`);
   else mixNote('Saved to Custom.');
   paletteId = 'custom';
   renderPalette();
@@ -497,7 +518,7 @@ function drawBrushPreview(): void {
   const ctx = c.getContext('2d')!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const b = { ...painter.brush, erase: false, color: painter.brush.erase ? '#9fb7bf' : painter.brush.color };
+  const b = { ...painter.brush, erase: false, color: painter.brush.erase ? '#a3adb9' : painter.brush.color };
   const r = Math.min(b.size, 22);
   const rect = new DirtyRect();
   if (b.tool === 'mark') {
@@ -533,15 +554,18 @@ let hover: { x: number; y: number } | null = null;
 let rightDown = false;
 canvas.addEventListener('pointermove', (e) => (hover = { x: e.clientX, y: e.clientY }));
 canvas.addEventListener('pointerleave', () => (hover = null));
+// A lifted finger isn't hovering anywhere.
+for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (e) => e.pointerType !== 'mouse' && (hover = null));
 canvas.addEventListener('pointerdown', (e) => e.button === 2 && (rightDown = true));
 window.addEventListener('pointerup', (e) => {
   if (e.button === 2) rightDown = false;
   if (e.button === 0 && e.target === canvas) refreshPaintDot(painter.activeLayer);
+  if (touch && e.target === canvas) document.body.classList.add('hint-seen');
 });
 
 function updateCursor(): void {
   const ring = $('cursor');
-  const r = hover && !rightDown && !lashMode.active ? painter.brushScreenRadius(hover.x, hover.y) : null;
+  const r = hover && !rightDown && !lashMode.active && !turning ? painter.brushScreenRadius(hover.x, hover.y) : null;
   canvas.classList.toggle('over-head', r !== null);
   if (r === null || !hover) return void (ring.style.display = 'none');
   const box = canvas.getBoundingClientRect();
@@ -564,12 +588,24 @@ $$<HTMLButtonElement>('.view-chips button').forEach(
     }),
 );
 
+// Turn: every drag turns the head, for when it fills the screen (mostly for touch).
+let turning = false;
+function setTurning(on: boolean): void {
+  turning = on;
+  painter.paused = on || lashMode.active;
+  $('turn').classList.toggle('on', on);
+  $('turn').setAttribute('aria-pressed', String(on));
+}
+$('turn').onclick = () => setTurning(!turning);
+
 // Left-drag: on the head it paints; on empty space, or anywhere in lash mode, it moves the view.
 // Capture phase, so it's decided before the camera controls see the press.
 window.addEventListener(
   'pointerdown',
   (e) => {
-    if (e.target === canvas && e.button === 0) view.leftMoves = lashMode.active || !painter.overHead(e.clientX, e.clientY);
+    if (e.target !== canvas || e.button !== 0 || !e.isPrimary) return;
+    if (turning) view.drag = 'turn';
+    else view.drag = lashMode.active || !painter.overHead(e.clientX, e.clientY) ? 'move' : 'paint';
   },
   true,
 );
@@ -636,13 +672,6 @@ let modelSource: 'placeholder' | 'loaded' | 'starting' = 'placeholder';
 /** Files of the current model, kept so it can be saved as the starting head. */
 let lastFiles: File[] = [];
 
-let welcomeDismissed = false;
-$('welcomeSkip').onclick = () => {
-  welcomeDismissed = true;
-  $('welcome').hidden = true;
-};
-$('welcomeRip').onclick = () => $('openRipper').click();
-
 // Header "Load Sim" menu: the folder flow first, a mesh file as the fallback.
 const loadMenu = $<HTMLDetailsElement>('loadMenu');
 $('loadSim').onclick = () => {
@@ -662,15 +691,13 @@ function renderParts(): void {
   status.classList.toggle('status-ok', modelSource === 'starting');
   status.textContent =
     modelSource === 'placeholder'
-      ? 'Painting on a placeholder head. Load the base Sims 4 head (or your own Sim) to paint on a real face.'
+      ? 'This is the practice head: great for trying looks. For makeup that lines up in game, load your own Sim (or the base Sims 4 head) before you paint.'
       : modelSource === 'starting'
         ? '✓ This is your starting head. The painter opens with it.'
         : multi
           ? 'Hide anything covering the face. ★ marks the head the camera frames.'
           : 'Loaded. Press “Use as starting head” to always open with it.';
   $('partsActions').hidden = isPlaceholder;
-  // First visit (no head yet): point at "Upload your Sim", which is below the fold.
-  $('welcome').hidden = !isPlaceholder || welcomeDismissed;
   $('saveStart').hidden = modelSource === 'starting';
   $('forgetStart').hidden = modelSource !== 'starting';
   $('partsList').replaceChildren(
@@ -826,7 +853,7 @@ void loadInitialHead();
 
 /**
  * Open with the best head available: the saved starting head, else a base
- * head dropped into public/local/, else the built-in placeholder.
+ * head dropped into public/local/, else the built-in practice head.
  */
 async function loadInitialHead(): Promise<void> {
   try {
@@ -845,7 +872,7 @@ async function loadInitialHead(): Promise<void> {
       modelSource = 'loaded';
     }
   } catch (err) {
-    console.warn('Could not load the starting head, using the placeholder.', err);
+    console.warn('Could not load the starting head, using the practice head.', err);
   }
   renderParts();
 }
