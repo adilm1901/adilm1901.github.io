@@ -1,4 +1,5 @@
-# Builds the site and publishes dist/ to GitHub Pages on every push to main.
+# Builds the site, adds CognaTree from its own repo at /cognatree/, and publishes dist/ to
+# GitHub Pages on every push to main. After changing CognaTree, run this again from the Actions tab.
 # One-time setup: repo Settings → Pages → Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 
@@ -27,6 +28,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - uses: actions/checkout@v4
+        with:
+          repository: adilm1901/cognatree
+          path: cognatree
+      - name: Build CognaTree
+        working-directory: cognatree/frontend
+        run: |
+          npm ci
+          npm run build
+          mv dist ../../dist/cognatree
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

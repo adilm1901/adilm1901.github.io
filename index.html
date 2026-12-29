@@ -10,53 +10,79 @@
   <body>
     <header>
       <h1>Things I've made</h1>
-      <p>Free tools that run in your browser. No account needed.</p>
-      <a class="gh" href="https://github.com/adilm1901">GitHub</a>
+      <p>Free tools that run in your browser. Pick one to open it.</p>
     </header>
     <main>
       <a class="project painter" href="./makeup-painter/">
-        <svg viewBox="0 0 480 360" aria-hidden="true">
-          <path d="M-900 250H-20C80 170 150 300 250 226S420 130 520 190H1400V900H-900Z" fill="#138a7f" />
-          <path d="M40 96c60-44 150-52 232-22" fill="none" stroke="#e2607a" stroke-width="34" stroke-linecap="round" />
-          <path d="M58 158c50-30 118-34 176-14" fill="none" stroke="#f3a65a" stroke-width="26" stroke-linecap="round" />
-          <path d="M84 212c34-18 78-20 114-8" fill="none" stroke="#8a4fbf" stroke-width="20" stroke-linecap="round" />
-          <g transform="rotate(12 350 210)">
-            <path d="M322 150V92c0-20 34-42 56-46v104Z" fill="#d63d5e" />
-            <path d="M322 150V92c0-20 14-32 24-38v96Z" fill="#ee6f89" />
-            <rect x="314" y="146" width="72" height="54" rx="5" fill="#f2cf7a" />
-            <rect x="314" y="146" width="20" height="54" rx="5" fill="#fbe6ae" />
-            <rect x="304" y="196" width="92" height="128" rx="9" fill="#17384a" />
-            <rect x="304" y="196" width="24" height="128" rx="9" fill="#2c5a72" />
-          </g>
-        </svg>
-        <div>
-          <h2>Sims 4 Makeup Painter</h2>
-          <p>Paint makeup, skin details and lashes onto your own Sim's face in 3D, then download them as custom content for the game.</p>
-          <span class="go">Open the painter</span>
-        </div>
+        <span class="disc">
+          <svg viewBox="0 0 320 320" aria-hidden="true">
+            <defs>
+              <clipPath id="face"><path d="M160 44C214 44 240 88 238 138C236 186 212 226 186 250C170 263 150 263 134 250C108 226 84 186 82 138C80 88 106 44 160 44Z" /></clipPath>
+              <clipPath id="lid"><path d="M98 141C100 112 146 108 154 141C140 126 112 126 98 141Z" /></clipPath>
+              <clipPath id="lips"><path d="M130 213C142 205 152 201 160 206C168 201 178 205 190 213C180 229 140 229 130 213Z" /></clipPath>
+            </defs>
+            <path d="M132 226V286C132 300 60 296 40 340H280C260 296 188 300 188 286V226Z" fill="#e9e4ea" />
+            <g clip-path="url(#face)">
+              <path d="M60 30H260V270H60Z" fill="#fff" />
+              <g class="mesh">
+                <path d="M160 40V264" />
+                <ellipse cx="160" cy="150" rx="26" ry="114" /><ellipse cx="160" cy="150" rx="52" ry="116" />
+                <path d="M80 78Q160 60 240 78M80 104Q160 90 240 104M80 128Q160 118 240 128M80 154Q160 152 240 154M80 178Q160 186 240 178M80 200Q160 216 240 200M80 222Q160 246 240 222" />
+              </g>
+            </g>
+            <path class="line" d="M160 44C214 44 240 88 238 138C236 186 212 226 186 250C170 263 150 263 134 250C108 226 84 186 82 138C80 88 106 44 160 44Z" />
+            <g class="line"><path d="M102 141C110 126 138 124 150 141C138 150 112 151 102 141Z" /><circle cx="127" cy="137" r="9" fill="#3f8f86" /><circle cx="127" cy="137" r="2.5" fill="#33243f" /><path d="M98 116C110 104 134 104 150 112" /></g>
+            <g class="line" transform="matrix(-1 0 0 1 320 0)"><path d="M102 141C110 126 138 124 150 141C138 150 112 151 102 141Z" /><circle cx="127" cy="137" r="9" fill="#3f8f86" /><circle cx="127" cy="137" r="2.5" fill="#33243f" /><path d="M98 116C110 104 134 104 150 112" /></g>
+            <path class="line" d="M153 136C150 160 146 172 147 180C152 187 168 187 173 180" />
+            <g class="paint">
+              <g clip-path="url(#lid)"><path class="done a" pathLength="1" d="M100 136c8-22 38-24 54-6M102 130c12-14 34-14 50 2M104 142c8-12 32-14 46-2" stroke="#8a5cc7" stroke-width="12" /></g>
+              <path class="done b" pathLength="1" d="M102 141C110 124 138 122 150 141" stroke="#33243f" stroke-width="4" />
+              <g clip-path="url(#face)"><path class="done c" pathLength="1" d="M88 184Q104 172 126 172Q106 182 92 194Q106 186 122 182" stroke="#f0647f" stroke-width="13" opacity=".5" /></g>
+            </g>
+            <g class="paint" transform="matrix(-1 0 0 1 320 0)">
+              <g clip-path="url(#lid)"><path class="todo a" pathLength="1" d="M100 136c8-22 38-24 54-6M102 130c12-14 34-14 50 2M104 142c8-12 32-14 46-2" stroke="#8a5cc7" stroke-width="12" /></g>
+              <path class="todo b" pathLength="1" d="M102 141C110 124 138 122 150 141" stroke="#33243f" stroke-width="4" />
+              <g clip-path="url(#face)"><path class="todo c" pathLength="1" d="M88 184Q104 172 126 172Q106 182 92 194Q106 186 122 182" stroke="#f0647f" stroke-width="13" opacity=".5" /></g>
+            </g>
+            <g class="paint" clip-path="url(#lips)">
+              <path class="done" d="M128 208H160M128 220H160" stroke="#d6335c" stroke-width="14" />
+              <path class="todo d" pathLength="1" d="M158 208H194M192 220H158" stroke="#d6335c" stroke-width="14" />
+            </g>
+            <path class="line" d="M130 213C142 205 152 201 160 206C168 201 178 205 190 213C180 229 140 229 130 213ZM130 213Q160 217 190 213" />
+            <g class="brush">
+              <path d="M0 0C-1-10 3-18 10-22L18-14C14-7 8-1 0 0Z" fill="#8a5cc7" />
+              <path d="M10-22L18-30L26-22L18-14Z" fill="#f2cf7a" />
+              <path d="M18-30L74-90C82-96 90-88 84-80L26-22Z" fill="#17384a" />
+            </g>
+          </svg>
+        </span>
+        <h2>Sims 4 Makeup Painter</h2>
+        <p>Paint makeup onto your own Sim in 3D, then download it for the game.</p>
       </a>
       <a class="project tree" href="./cognatree/">
-        <svg viewBox="0 0 480 360" aria-hidden="true">
-          <g fill="none" stroke="#e9b949" stroke-width="5" stroke-linecap="round">
-            <path d="M240 78C240 130 130 110 130 158" /><path d="M240 78C240 130 350 110 350 158" />
-            <path d="M130 194C130 236 70 226 70 266" /><path d="M130 194C130 236 184 226 184 266" />
-            <path d="M350 194C350 236 296 226 296 266" /><path d="M350 194C350 236 410 226 410 266" />
-          </g>
-          <g class="pill old"><rect x="172" y="38" width="136" height="44" rx="22" /><text x="240" y="67">*ph₂tḗr</text></g>
-          <g class="pill mid"><rect x="72" y="154" width="116" height="42" rx="21" /><text x="130" y="182">*fadēr</text></g>
-          <g class="pill mid"><rect x="296" y="154" width="108" height="42" rx="21" /><text x="350" y="182">pater</text></g>
-          <g class="pill"><rect x="20" y="264" width="100" height="42" rx="21" /><text x="70" y="292">father</text></g>
-          <g class="pill"><rect x="136" y="264" width="96" height="42" rx="21" /><text x="184" y="292">Vater</text></g>
-          <g class="pill"><rect x="250" y="264" width="92" height="42" rx="21" /><text x="296" y="292">père</text></g>
-          <g class="pill"><rect x="360" y="264" width="100" height="42" rx="21" /><text x="410" y="292">padre</text></g>
-        </svg>
-        <div>
-          <h2>CognaTree</h2>
-          <p>Type two words from different languages and see whether they grew from the same ancestor, with the family tree that joins them.</p>
-          <span class="go">Compare two words</span>
-        </div>
+        <span class="disc">
+          <svg viewBox="0 0 320 320" aria-hidden="true">
+            <g class="branch one"><path pathLength="1" d="M160 90C160 122 96 114 96 146" /><path pathLength="1" d="M160 90C160 122 224 114 224 146" /></g>
+            <g class="branch two">
+              <path pathLength="1" d="M96 172C96 204 57 194 57 222" /><path pathLength="1" d="M96 172C96 204 126 194 126 222" />
+              <path pathLength="1" d="M224 172C224 204 194 194 194 222" /><path pathLength="1" d="M224 172C224 204 263 194 263 222" />
+            </g>
+            <g class="pill old"><rect x="115" y="60" width="90" height="32" rx="16" /><text x="160" y="81">*ph₂tḗr</text></g>
+            <g class="pill mid"><rect x="58" y="144" width="76" height="30" rx="15" /><text x="96" y="164">*fadēr</text></g>
+            <g class="pill mid"><rect x="188" y="144" width="72" height="30" rx="15" /><text x="224" y="164">pater</text></g>
+            <g class="pill leaf"><rect x="25" y="220" width="64" height="30" rx="15" /><text x="57" y="240">father</text></g>
+            <g class="pill leaf"><rect x="95" y="220" width="62" height="30" rx="15" /><text x="126" y="240">Vater</text></g>
+            <g class="pill leaf"><rect x="163" y="220" width="62" height="30" rx="15" /><text x="194" y="240">père</text></g>
+            <g class="pill leaf"><rect x="231" y="220" width="64" height="30" rx="15" /><text x="263" y="240">padre</text></g>
+          </svg>
+        </span>
+        <h2>CognaTree</h2>
+        <p>See whether two words from different languages share an ancestor.</p>
       </a>
     </main>
-    <footer>The makeup painter is an unofficial fan tool, not made or endorsed by Electronic Arts or Maxis.</footer>
+    <footer>
+      <a href="https://github.com/adilm1901">GitHub</a>
+      <span>The makeup painter is an unofficial fan tool, not made or endorsed by Electronic Arts or Maxis.</span>
+    </footer>
   </body>
 </html>

@@ -4,8 +4,9 @@
 
 This repo also holds the landing page at <https://adilm1901.github.io/>
 (`index.html` and `landing/`). The painter's page is `makeup-painter/index.html`.
-CognaTree, linked from the landing page, publishes itself to `/cognatree/` from
-[its own repo](https://github.com/adilm1901/cognatree).
+The deploy also builds CognaTree from [its own repo](https://github.com/adilm1901/cognatree)
+and puts it at `/cognatree/`. After changing CognaTree, run the deploy again from the
+Actions tab.
 
 Paint makeup and skin details straight onto a 3D Sims 4 head in your browser,
 then download them as a `.package` of Create-a-Sim custom content.
