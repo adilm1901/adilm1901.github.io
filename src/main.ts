@@ -3,11 +3,13 @@ import { setupCcPanel } from './ccPanel';
 import { setupLighting } from './lighting';
 import { beautyMark, blendDab, DirtyRect, scatter, stamp } from './brush';
 import { BLEND_MODES, type CompositionMethod } from './blendModes';
-import { TEX_H, TEX_W, type Tool } from './config';
+import { TEX_H, TEX_SCALE, TEX_W, type Tool } from './config';
+import { drawStrand } from './hair';
+import { Mover } from './mover';
 import { clearStartingHead, fromStored, loadLocalBaseHead, loadStartingHead, saveStartingHead, toStored } from './modelStore';
 import { History } from './history';
 import { ICONS, type IconName } from './icons';
-import { LayerStack, MAX_SUBS, newSub, type Layer, type SubLayer } from './layers';
+import { LayerStack, MAX_SUBS, newSub,  type Layer, type SubLayer } from './layers';
 import { Painter } from './painter';
 import { addCustom, CUSTOM_MAX, loadCustom, loadRecent, PALETTES, pushRecent, removeCustom } from './palettes';
 import { LashMode } from './lashes/lashMode';
@@ -33,18 +35,25 @@ const icon = (name: IconName, cls = '') => `<span class="${cls}" data-icon="${na
 
 const stack = new LayerStack();
 const history = new History();
-const skin = createSkinMaterial(stack);
+const skin = createSkinMaterial(stack, () => mover.boxes);
 const view = new HeadScene($('viewport'), skin.material, stack);
 const painter = new Painter(view, stack, history);
 const canvas = view.renderer.domElement;
+const mover = new Mover(canvas, painter, stack, history);
+const touch = matchMedia('(pointer: coarse)').matches;
+
+// Paint at twice the game's size unless this looks like a phone, where memory is tight.
+const DETAIL_KEY = 'makeup.detail';
+stack.resize((localStorage.getItem(DETAIL_KEY) ?? (touch ? '1' : '2')) === '2' ? 2 : 1);
 hydrateIcons();
 
 // Exposed for debugging in the console (e.g. inspecting a layer canvas).
-Object.assign(window, { app: { stack, history, view, painter } });
+Object.assign(window, { app: { stack, history, view, painter, mover } });
 
 /** Rail order and the short, friendly labels shown under each icon. */
 const RAIL: { id: string; label: string }[] = [
   { id: 'lipstick', label: 'Lips' },
+  { id: 'brows', label: 'Brows' },
   { id: 'eyeshadow', label: 'Shadow' },
   { id: 'eyeliner', label: 'Liner' },
   { id: 'blush', label: 'Blush' },
@@ -63,12 +72,17 @@ const layerColor: Record<string, string> = {
   blush: '#e07a8a',
   eyeshadow: '#8a5a8c',
   eyeliner: '#1a1414',
+  brows: '#3b2a22',
   lipstick: '#b0303c',
 };
 
 // ---- Sliders: value bubbles + gradient fill ----------------------------------
 const fmt: Record<string, (v: number) => string> = {
-  size: (v) => `${Math.round(v)}`,
+  size: (v) => `${v}`,
+  browGuide: (v) => (v ? `${Math.round(v * 100)}%` : 'Off'),
+  moveSize: (v) => `${Math.round(v * 100)}%`,
+  moveWidth: (v) => `${Math.round(v * 100)}%`,
+  moveTurn: (v) => `${v}°`,
   flow: (v) => `${Math.round(v * 100)}%`,
   softness: (v) => `${Math.round(v * 100)}%`,
   density: (v) => `${Math.round(v)}`,
@@ -102,9 +116,11 @@ const toolPrefs: Record<Tool, { size: number; mirror: boolean }> = {
   freckles: { size: 30, mirror: true },
   mark: { size: 6, mirror: false },
   blend: { size: 26, mirror: true },
+  strand: { size: 1.2, mirror: true },
 };
 
 function setTool(tool: Tool): void {
+  if (mover.active) setMoving(false);
   toolPrefs[painter.brush.tool] = { size: painter.brush.size, mirror: painter.mirror };
   painter.brush.tool = tool;
   painter.brush.size = toolPrefs[tool].size;
@@ -123,6 +139,7 @@ function setMirror(on: boolean): void {
 }
 function setErase(on: boolean): void {
   painter.brush.erase = on;
+  if (on && mover.active) setMoving(false);
   $('erase').classList.toggle('on', on);
   $('cursor').classList.toggle('erase', on);
   drawBrushPreview();
@@ -146,6 +163,7 @@ for (const { id, label } of RAIL) {
 }
 
 function refreshRail(): void {
+  refreshBrowGuide();
   $('lashCat').classList.toggle('active', lashMode.active);
   $$<HTMLButtonElement>('.cat[data-layer]').forEach((b) => {
     const layer = stack.get(b.dataset.layer!);
@@ -158,10 +176,12 @@ function refreshRail(): void {
 /** Cheap "does this layer have any paint?" check for the rail's paint-pot dots. */
 function refreshPaintDot(layer: Layer): void {
   stack.flush();
+  refreshBrowGuide();
   const d = layer.ctx.getImageData(0, 0, TEX_W, TEX_H).data;
   let painted = false;
   for (let i = 3; i < d.length; i += 64) if (d[i]) { painted = true; break; }
   document.querySelector(`.cat[data-layer="${layer.id}"]`)?.classList.toggle('has-paint', painted);
+  refreshBrowGuide();
 }
 
 function refreshLayerCard(): void {
@@ -190,6 +210,7 @@ const subState = (l: Layer) => ({ subs: [...l.subs], active: l.active });
 
 /** Apply a sub-layer list change with undo, then redraw. */
 function changeSubs(edit: (l: Layer) => void): void {
+  mover.finish();
   const layer = painter.activeLayer;
   const before = subState(layer);
   edit(layer);
@@ -202,6 +223,7 @@ function changeSubs(edit: (l: Layer) => void): void {
 /** A fresh sheet holding `subs` drawn as they look now (opacity baked in, hidden ones skipped). */
 function flattened(subs: SubLayer[]): SubLayer {
   const out = newSub();
+  Object.assign(out.canvas, { width: TEX_W, height: TEX_H });
   for (const s of subs) {
     if (!s.visible || s.opacity <= 0) continue;
     out.ctx.globalAlpha = s.opacity;
@@ -220,6 +242,7 @@ function renderSubs(): void {
     li.classList.toggle('on', i === layer.active);
     li.classList.toggle('off', !sub.visible);
     li.onclick = () => {
+      mover.finish();
       layer.active = i;
       renderSubs();
     };
@@ -283,6 +306,11 @@ $('subMergeAll').onclick = () =>
 
 function selectLayer(layer: Layer): void {
   if (lashMode.active) setLashMode(false);
+  mover.finish();
+  const brows = layer.id === 'brows';
+  if (brows && painter.activeLayer !== layer) view.focusBrows();
+  document.body.classList.toggle('brow-mode', brows);
+  $$<HTMLElement>('#tools [data-layers]').forEach((b) => (b.hidden = (b.dataset.layers === 'brows') !== brows));
   layerColor[painter.activeLayer.id] = painter.brush.color;
   painter.activeLayer = layer;
   setTool(layer.tool);
@@ -370,7 +398,6 @@ const lashMode = new LashMode(
   () => painter.mirror,
   () => $('lashCat').classList.toggle('has-paint', lashMode?.lashes.length > 0),
 );
-const touch = matchMedia('(pointer: coarse)').matches;
 if (touch) $('controlsHint').textContent = 'Paint with a finger · Pinch to zoom · Drag beside the head to turn it';
 const PAINT_CONTROLS = $('controlsHint').textContent!;
 const LASH_CONTROLS = touch ? 'Tap for lashes · Drag to turn · Pinch to zoom' : 'Click for lashes · Drag to move · Right-drag to turn · Scroll to zoom';
@@ -378,7 +405,8 @@ let colourBeforeLashes: string | null = null;
 function setLashMode(on: boolean): void {
   lashMode.setActive(on);
   setTurning(false);
-  painter.paused = on;
+  setMoving(false);
+  syncPaused();
   $('controlsHint').textContent = on ? LASH_CONTROLS : PAINT_CONTROLS;
   document.body.classList.toggle('lash-mode', on);
   updateCursor();
@@ -498,6 +526,7 @@ bindSlider('softness', (v) => (painter.brush.hardness = 1 - v));
 bindSlider('density', (v) => (painter.brush.density = v));
 bindSlider('dotSize', (v) => (painter.brush.dotSize = v));
 bindSlider('variation', (v) => (painter.brush.variation = v));
+bindSlider('browGuide', () => refreshBrowGuide());
 bindSlider('diffuse', (v) => (painter.brush.diffuse = v));
 bindSlider('smoothing', (v) => (painter.smoothing = v));
 paintSlider($<HTMLInputElement>('layerOpacity'));
@@ -521,6 +550,10 @@ function drawBrushPreview(): void {
   const b = { ...painter.brush, erase: false, color: painter.brush.erase ? '#a3adb9' : painter.brush.color };
   const r = Math.min(b.size, 22);
   const rect = new DirtyRect();
+  if (b.tool === 'strand' && !painter.brush.erase) {
+    const path = Array.from({ length: 30 }, (_, i) => ({ x: 40 + (i / 29) * (w - 80), y: h * 0.78 - Math.sin((i / 29) * 1.7) * h * 0.5 }));
+    return drawStrand(ctx, path, Math.min(b.size * 3, 24), b.color, Math.min(1, b.flow + 0.3));
+  }
   if (b.tool === 'mark') {
     beautyMark(ctx, w / 2, h / 2, Math.min(b.size, 18), b, rect);
     return;
@@ -565,7 +598,7 @@ window.addEventListener('pointerup', (e) => {
 
 function updateCursor(): void {
   const ring = $('cursor');
-  const r = hover && !rightDown && !lashMode.active && !turning ? painter.brushScreenRadius(hover.x, hover.y) : null;
+  const r = hover && !rightDown && !lashMode.active && !turning && !mover.active ? painter.brushScreenRadius(hover.x, hover.y) : null;
   canvas.classList.toggle('over-head', r !== null);
   if (r === null || !hover) return void (ring.style.display = 'none');
   const box = canvas.getBoundingClientRect();
@@ -584,15 +617,100 @@ $$<HTMLButtonElement>('.view-chips button').forEach(
     (b.onclick = () => {
       // An uploaded Sim's eyes have a known place; the preset is only a guess.
       if (b.dataset.view === 'eyes' && lashMode.available) lashMode.frameEyes();
+      else if (b.dataset.view === 'brows') view.focusBrows();
       else view.focus(b.dataset.view as keyof typeof HeadScene.VIEWS);
     }),
 );
+
+// Only one thing owns a press on the head: the brush, lashes, Turn or Move.
+const syncPaused = () => (painter.paused = turning || mover.active || lashMode.active);
+
+// ---- Move tool: pick up a piece of paint, drag it, resize it, turn it ----------------
+let sheetBeforeMove = '';
+function setMoving(on: boolean): void {
+  if (on === mover.active) return;
+  if (on) {
+    setTurning(false);
+    if (painter.brush.erase) setErase(false);
+    sheetBeforeMove = sheet;
+    if (touch) setSheet(''); // the drawer would cover half the face
+  } else if (touch && !sheet) setSheet(sheetBeforeMove);
+  mover.setActive(on);
+  syncPaused();
+}
+mover.onChange = () => {
+  const m = mover;
+  $('move').classList.toggle('on', m.active);
+  $('move').setAttribute('aria-pressed', String(m.active));
+  document.body.classList.toggle('moving', m.active);
+  $('moveBar').hidden = !m.active;
+  $('moveShape').hidden = !m.selected;
+  $('moveDelete').hidden = !m.selected;
+  $('moveNote').textContent = m.selected
+    ? `${m.sides > 1 ? 'Holding both sides' : 'Holding one piece'}. Drag to move${touch ? '' : ', arrow keys for tiny steps'}.`
+    : m.note || `Click something on ${painter.activeLayer.name} to pick it up.`;
+  setSlider('moveSize', m.shape.size);
+  setSlider('moveWidth', m.shape.width);
+  setSlider('moveTurn', (m.shape.turn * 180) / Math.PI);
+  $$<HTMLButtonElement>('#moveScope button').forEach((b) => b.classList.toggle('on', b.dataset.scope === m.scope));
+  if (!m.selected) refreshPaintDot(painter.activeLayer);
+};
+$('move').onclick = () => setMoving(!mover.active);
+$('moveDone').onclick = () => setMoving(false);
+$('moveDelete').onclick = () => mover.remove();
+$$<HTMLButtonElement>('#moveScope button').forEach(
+  (b) =>
+    (b.onclick = () => {
+      mover.finish();
+      mover.scope = b.dataset.scope as 'piece' | 'layer';
+      mover.onChange();
+    }),
+);
+for (const [id, apply] of [
+  ['moveSize', (v: number) => mover.setShape({ size: v })],
+  ['moveWidth', (v: number) => mover.setShape({ width: v })],
+  ['moveTurn', (v: number) => mover.setShape({ turn: (v * Math.PI) / 180 })],
+] as const) {
+  const el = $<HTMLInputElement>(id);
+  el.addEventListener('input', () => {
+    paintSlider(el);
+    apply(+el.value);
+  });
+}
+
+// ---- Brows: the Sim's own, as a guide -------------------------------------------------
+/** The Sim's own brows are a faint guide while you draw yours, and gone once you've made some (a Sim wears one pair). */
+function refreshBrowGuide(): void {
+  const own = stack.get('brows');
+  $('browBox').hidden = painter.activeLayer !== own || !stack.hasBrows; // nothing to trace on the practice head
+  const drawn = own.visible && !!document.querySelector('.cat[data-layer="brows"]')?.classList.contains('has-paint');
+  stack.browsShown = painter.activeLayer === own && !document.body.classList.contains('lash-mode') ? +$<HTMLInputElement>('browGuide').value : drawn ? 0 : 1;
+}
+
+// ---- Painting detail ------------------------------------------------------------------
+function showDetail(): void {
+  $$<HTMLButtonElement>('#detail button').forEach((b) => b.classList.toggle('on', +b.dataset.detail! === TEX_SCALE));
+}
+$$<HTMLButtonElement>('#detail button').forEach(
+  (b) =>
+    (b.onclick = () => {
+      const scale = b.dataset.detail === '2' ? 2 : 1;
+      if (scale === TEX_SCALE) return;
+      mover.finish();
+      stack.resize(scale);
+      history.clear(); // its pictures are the old size
+      localStorage.setItem(DETAIL_KEY, String(scale));
+      showDetail();
+    }),
+);
+showDetail();
 
 // Turn: every drag turns the head, for when it fills the screen (mostly for touch).
 let turning = false;
 function setTurning(on: boolean): void {
   turning = on;
-  painter.paused = on || lashMode.active;
+  if (on && mover.active) setMoving(false);
+  syncPaused();
   $('turn').classList.toggle('on', on);
   $('turn').setAttribute('aria-pressed', String(on));
 }
@@ -605,6 +723,7 @@ window.addEventListener(
   (e) => {
     if (e.target !== canvas || e.button !== 0 || !e.isPrimary) return;
     if (turning) view.drag = 'turn';
+    else if (mover.active) view.drag = painter.overHead(e.clientX, e.clientY) ? 'paint' : 'move';
     else view.drag = lashMode.active || !painter.overHead(e.clientX, e.clientY) ? 'move' : 'paint';
   },
   true,
@@ -759,11 +878,18 @@ const touched = (layer: Layer | null) => {
   refreshPaintDot(layer);
   if (layer === painter.activeLayer) renderSubs();
 };
-const undo = () => (lashMode.active ? lashMode.undo() : touched(history.undo()));
-const redo = () => (lashMode.active ? lashMode.redo() : touched(history.redo()));
+const undo = () => {
+  mover.finish(); // a move in progress is the step you'd expect to undo
+  return lashMode.active ? lashMode.undo() : touched(history.undo());
+};
+const redo = () => {
+  mover.finish();
+  return lashMode.active ? lashMode.redo() : touched(history.redo());
+};
 $('undo').onclick = undo;
 $('redo').onclick = redo;
 $('clear').onclick = () => {
+  mover.finish();
   painter.clearActive();
   refreshPaintDot(painter.activeLayer);
 };
@@ -781,11 +907,17 @@ window.addEventListener('keydown', (e) => {
   } else if ((e.ctrlKey || e.metaKey) && k === 'y') {
     e.preventDefault();
     redo();
+  } else if (k === 'v') setMoving(!mover.active);
+  else if (mover.active && (k === 'enter' || k === 'escape')) mover.finish();
+  else if (mover.active && k.startsWith('arrow') && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault();
+    const n = e.shiftKey ? 8 : 1;
+    mover.nudge(k === 'arrowright' ? n : k === 'arrowleft' ? -n : 0, k === 'arrowdown' ? n : k === 'arrowup' ? -n : 0);
   } else if (k === 'e') setErase(!painter.brush.erase);
   else if (k === 'm') setMirror(!painter.mirror);
   else if (k === 'i') setDropping(!dropping);
   else if (k === '[' || k === ']') {
-    painter.brush.size = Math.min(50, Math.max(1, painter.brush.size + (k === ']' ? 1 : -1)));
+    painter.brush.size = Math.min(50, Math.max(0.5, painter.brush.size + (k === ']' ? 1 : -1) * (painter.brush.size < 5 ? 0.5 : 1)));
     setSlider('size', painter.brush.size);
     drawBrushPreview();
   }
@@ -840,6 +972,7 @@ const { openMods } = setupRipper(useRip);
 setupCcPanel(stack, openMods);
 setupLighting(view);
 Object.assign((window as unknown as { app: object }).app, { useRip, lashMode });
+$('exportAll').addEventListener('click', () => mover.finish());
 setupExport(stack, view, skin.sync, () => ({ line: view.lashLine, lashes: lashMode.lashes, rows: lashMode.rows }));
 
 // ---- Start-up --------------------------------------------------------------------------

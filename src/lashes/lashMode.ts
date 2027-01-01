@@ -138,7 +138,7 @@ export class LashMode {
     return this.defaults[this.rowOf(this.row).lid ?? 'upper'];
   }
 
-  /** Whether the loaded head has lash lines (only uploaded Sims do). */
+  /** Whether the loaded head has lash lines (the practice head and uploaded Sims do). */
   get available(): boolean {
     return !!this.view.lashLine;
   }
@@ -176,14 +176,20 @@ export class LashMode {
     this.view.flyTo(mid, a.z - mid.z + Math.max(width * 1.2, (width * 1.3) / perMetre));
   }
 
-/** Once per frame: follow the loaded model (a different head clears the lashes) and the pointer. */
+/** Once per frame: follow the loaded model (lashes carry over to a different head) and the pointer. */
   sync(force = false): void {
     let dirty = force;
     if (this.view.lashLine !== this.line) {
       this.line = this.view.lashLine;
-      this.lashes = [];
-      this.rows = startRows(this.line);
-      this.row = 1;
+      // Lashes are placed by how far along the lid they are, so they fit any head:
+      // keep them, e.g. from the practice head onto your own Sim.
+      if (this.lashes.length && this.line) {
+        if (!this.line.lower) {
+          this.rows = this.rows.filter((r) => r.lid !== 'lower');
+          this.lashes = this.lashes.filter((l) => this.rows.some((r) => r.id === l.row));
+        }
+      } else if (!this.lashes.length) this.rows = startRows(this.line);
+      this.row = this.rows[0]?.id ?? 1;
       this.selected = null;
       this.past = [];
       this.future = [];
@@ -271,7 +277,7 @@ export class LashMode {
     const n = this.lashes.length;
     $('lashCount').textContent = n ? `${n} cluster${n > 1 ? 's' : ''}` : 'Lash tech';
     $('lashHint').classList.toggle('warn', !this.available);
-    $('lashHint').textContent = this.available ? HINTS[this.mode] + (this.line?.lower ? '' : ' For lower lashes, upload this Sim again.') : 'Lash mode needs an uploaded Sim: use Load Sim so the app can find the eyelids.';
+    $('lashHint').textContent = this.available ? HINTS[this.mode] + (this.line?.lower ? '' : ' For lower lashes, upload this Sim again.') : 'This mesh file has no eyelid data. Lashes work on the practice head, or on a Sim loaded with Load Sim.';
     this.changed();
   }
 

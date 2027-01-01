@@ -34,6 +34,22 @@ function crop(full: ImageData, r: Rect): ImageData {
   return out;
 }
 
+/** The part of `r` that really differs. Clearing or replacing a sheet reports all of it, which would keep 64 MB per step. */
+function changedArea(before: ImageData, ctx: CanvasRenderingContext2D, r: Rect): Rect | null {
+  const now = ctx.getImageData(r.x, r.y, r.w, r.h);
+  const a = new Uint32Array(before.data.buffer), b = new Uint32Array(now.data.buffer);
+  let x0 = r.w, x1 = -1, y0 = -1, y1 = -1;
+  for (let y = 0; y < r.h; y++)
+    for (let x = 0, i = (r.y + y) * before.width + r.x, j = y * r.w; x < r.w; x++, i++, j++)
+      if (a[i] !== b[j]) {
+        if (y0 < 0) y0 = y;
+        y1 = y;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+      }
+  return y0 < 0 ? null : { x: r.x + x0, y: r.y + y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
 /**
  * Undo/redo for strokes and sub-layer changes.
  *
@@ -59,6 +75,8 @@ export class History {
     const p = this.pending;
     this.pending = null;
     if (!p || !rect) return;
+    if (rect.w * rect.h > 500_000) rect = changedArea(p.full, p.sub.ctx, rect);
+    if (!rect) return;
     this.push({
       kind: 'stroke',
       layer: p.layer,
@@ -74,6 +92,23 @@ export class History {
   cancel(): void {
     this.pending?.sub.ctx.putImageData(this.pending.full, 0, 0);
     this.pending = null;
+  }
+
+  /** Forget the open step: nothing was changed after all. */
+  drop(): void {
+    this.pending = null;
+  }
+
+  /** Put one area back as it was at begin(), to redraw a stroke that's still being made. */
+  restore(r: Rect | null): void {
+    if (r && this.pending) this.pending.sub.ctx.putImageData(this.pending.full, 0, 0, r.x, r.y, r.w, r.h);
+  }
+
+  /** Forget everything (the sheets changed size). */
+  clear(): void {
+    this.pending = null;
+    this.undoStack = [];
+    this.redoStack = [];
   }
 
   /** Record a sub-layer list change that has already been applied to `layer`. */

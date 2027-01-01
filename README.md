@@ -18,6 +18,12 @@ then download them as a `.package` of Create-a-Sim custom content.
   Sim before painting anything you want to wear in game (Export reminds you).
 - **Works on phones**: paint with one finger, pinch to zoom, drag beside the head
   (or press Turn) to turn it. Loading a Sim needs the computer you play on.
+- **Draw brows** one hair at a time or with the brush. They export to the Eyebrows
+  slot in Create-a-Sim. A loaded Sim's own brows show faintly as a guide.
+- **Move** anything you've painted: click a piece (or take the whole layer), then
+  drag, resize or turn it. Mirror moves the matching piece too.
+- **Fine detail**: paint at 2048x4096. Exports are 1024x2048, the game's own size,
+  unless you choose HQ for a game with an HQ mod.
 - **Paint** lipstick, eyeshadow, eyeliner, blush, face paint, freckles, beauty
   marks and skin details. Each category has up to 4 layers (opacity, show/hide,
   merge down, merge all) and uses the game's own blends, stacked in the game's
@@ -27,7 +33,7 @@ then download them as a `.package` of Create-a-Sim custom content.
 - **Upload your Sim**: point it at your game and saves folders and it rebuilds
   one of your households' Sims' heads (sliders, skintone, eye colour, CC), so
   you paint on the face you'll actually wear it on.
-- **Lash tech** (uploaded Sims): place single, dual, triple or wispy lash
+- **Lash tech** (practice head or uploaded Sims): place single, dual, triple or wispy lash
   clusters, with a preview that snaps to the upper or lower lash line. Set length,
   thickness (thickest at the base), angle, curl and colour, build up to 6 rows
   at their own heights, and adjust or remove clusters one by one. Mirror works
@@ -127,7 +133,7 @@ when you save one.
 | Colours, spacing, fonts | `src/style.css` (theme colours are the variables at the top) |
 | Phone layout | The `max-width: 760px` block in `src/style.css` |
 | The practice head's face shape | `MORPHS` in `tools/buildHead.py`, then run it to rewrite `src/data/head.json` |
-| The practice head's eyes, lips and brows | `src/defaultHead.ts` |
+| The practice head's eyes and lips | `src/defaultHead.ts` |
 
 The blend maths lives in `BLEND_GLSL` (the head's shader) in
 `src/blendModes.ts`, which reads the `TUNING` numbers, so changing a number is
@@ -149,6 +155,8 @@ files never end up in `dist/`.
 
 The practice head is built from the [MakeHuman](http://www.makehumancommunity.org)
 base mesh and morph targets, released as CC0. No EA files are used in it.
+So its lashes fit in game, `src/lashes/defaultLids.ts` lists where the 17 or 18 lash
+roots sit on a default head: measurements only, no mesh or texture.
 
 ## How it works (short version)
 

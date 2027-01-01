@@ -5,15 +5,29 @@
  * same size/aspect as the Sims 4 CAS texture atlas the head's UVs were authored
  * for. Otherwise the exported PNG won't line up in-game.
  *
- * Confirmed: EA's makeup textures are 1024x2048 (HQ-mode CC is 2x that,
- * which the game scales; the exporter writes 1024x2048 like EA).
+ * Confirmed: EA's makeup textures are 1024x2048. That sheet covers the whole
+ * body, so a brow gets only a narrow strip of it. "Fine" detail paints at twice
+ * the size (2048x4096), which players with an HQ mod can use as is; for
+ * everyone else the exporter scales it down.
+ *
+ * These are live values (they follow setDetail), so read them when you need
+ * them instead of copying them. Brush sizes are in standard-size pixels:
+ * multiply by TEX_SCALE.
  */
-export const TEX_W = 1024;
-export const TEX_H = 2048;
+export const STANDARD_W = 1024;
+export const STANDARD_H = 2048;
+export let TEX_SCALE = 1;
+export let TEX_W = STANDARD_W;
+export let TEX_H = STANDARD_H;
+export function setDetail(scale: 1 | 2): void {
+  TEX_SCALE = scale;
+  TEX_W = STANDARD_W * scale;
+  TEX_H = STANDARD_H * scale;
+}
 
 import type { CompositionMethod } from './blendModes';
 
-export type Tool = 'brush' | 'freckles' | 'mark' | 'blend';
+export type Tool = 'brush' | 'freckles' | 'mark' | 'blend' | 'strand';
 export type LayerGroup = 'makeup' | 'details';
 export type LayerId = string;
 
@@ -42,6 +56,7 @@ export const LAYER_DEFS: readonly LayerDef[] = [
   { id: 'blush', name: 'Blush', group: 'makeup', tool: 'brush', method: 2 },
   { id: 'eyeshadow', name: 'Eyeshadow', group: 'makeup', tool: 'brush', method: 2 },
   { id: 'eyeliner', name: 'Eyeliner', group: 'makeup', tool: 'brush', method: 0 },
+  { id: 'brows', name: 'Eyebrows', group: 'makeup', tool: 'strand', method: 0 },
   { id: 'lipstick', name: 'Lipstick', group: 'makeup', tool: 'brush', method: 4 },
 ];
 

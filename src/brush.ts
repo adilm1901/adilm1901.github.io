@@ -60,9 +60,14 @@ export function stamp(ctx: CanvasRenderingContext2D, x: number, y: number, radiu
   const [r, g, bl] = hexToRgb(b.color);
   const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
   const solid = `rgba(${r},${g},${bl},1)`;
+  const core = Math.min(b.hardness, 0.97);
   grad.addColorStop(0, solid);
-  grad.addColorStop(Math.min(b.hardness, 0.99), solid);
-  grad.addColorStop(1, `rgba(${r},${g},${bl},0)`);
+  grad.addColorStop(core, solid);
+  // Ease out in a curve. A straight fade leaves a visible ridge at the core and at the rim.
+  for (let i = 1; i <= 8; i++) {
+    const t = i / 8;
+    grad.addColorStop(core + (1 - core) * t, `rgba(${r},${g},${bl},${1 - t * t * (3 - 2 * t)})`);
+  }
 
   ctx.save();
   ctx.globalAlpha = b.flow;

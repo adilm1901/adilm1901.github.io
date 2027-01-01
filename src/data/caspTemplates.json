@@ -626,6 +626,95 @@
    "uvOverride": 33
   },
   {
+   "id": "brows",
+   "label": "Eyebrows",
+   "layers": [
+    "brows"
+   ],
+   "bodyType": 34,
+   "sortPriority": 0,
+   "tags": [
+    {
+     "category": 109,
+     "value": 1310
+    },
+    {
+     "category": 109,
+     "value": 2208
+    },
+    {
+     "category": 109,
+     "value": 1677
+    },
+    {
+     "category": 109,
+     "value": 2279
+    },
+    {
+     "category": 70,
+     "value": 80
+    },
+    {
+     "category": 70,
+     "value": 2054
+    },
+    {
+     "category": 70,
+     "value": 77
+    },
+    {
+     "category": 70,
+     "value": 78
+    },
+    {
+     "category": 70,
+     "value": 2053
+    },
+    {
+     "category": 70,
+     "value": 83
+    },
+    {
+     "category": 70,
+     "value": 335
+    },
+    {
+     "category": 70,
+     "value": 81
+    },
+    {
+     "category": 70,
+     "value": 1229
+    }
+   ],
+   "ageGender": 8312,
+   "species": 1,
+   "occultBits": 0,
+   "unknown1": "0000002000000020",
+   "opacity": {
+    "min": 0.20000000298023224,
+    "step": 0.05000000074505806
+   },
+   "hue": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "saturation": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "brightness": {
+    "min": -0.5,
+    "max": 0.5,
+    "step": 0.05000000074505806
+   },
+   "sortLayer": 7000,
+   "compositionMethod": 0,
+   "uvOverride": 34
+  },
+  {
    "id": "freckles",
    "label": "Freckles",
    "layers": [

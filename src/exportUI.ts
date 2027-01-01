@@ -7,6 +7,8 @@
 import { blendMode } from './blendModes';
 import { exportAll, hasPaint } from './export';
 import type { Layer, LayerStack } from './layers';
+import { STANDARD_W } from './config';
+import { halve } from './pack/lrle';
 import { finishesFor, slotsFor, swatchColour, type ExportItem, type Finish, type Slot } from './pack/makeup';
 import { encodeThumbnail, THUMB_H, THUMB_W } from './pack/thumbnail';
 import { HeadScene } from './scene';
@@ -32,8 +34,9 @@ interface LashRow {
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const CREATOR_KEY = 'makeup.creator';
+const SIZE_KEY = 'makeup.textureSize';
 
-const VIEW_FOR: Record<string, keyof typeof HeadScene.VIEWS> = { lipstick: 'lips', eyeshadow: 'eyes', eyeliner: 'eyes' };
+const VIEW_FOR: Record<string, keyof typeof HeadScene.VIEWS> = { lipstick: 'lips', eyeshadow: 'eyes', eyeliner: 'eyes', brows: 'eyes' };
 
 interface Row {
   layer: Layer;
@@ -56,8 +59,16 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
   };
   creator.value = localStorage.getItem(CREATOR_KEY) ?? '';
   creator.oninput = () => localStorage.setItem(CREATOR_KEY, creator.value.trim());
+  const size = $<HTMLSelectElement>('expSize');
+  size.value = localStorage.getItem(SIZE_KEY) === 'hq' ? 'hq' : 'standard';
+  size.onchange = () => {
+    localStorage.setItem(SIZE_KEY, size.value);
+    $('expHqNote').hidden = size.value !== 'hq';
+  };
   let rows: Row[] = [];
   let lashRow: LashRow | null = null;
+  /** Which Sims the practice head's lashes are for (an uploaded Sim decides this itself). */
+  let frame: 'female' | 'male' = 'female';
 
   /** The head with only `layer` showing (null = no makeup, for lashes), at 2× thumbnail size, scaled down for smooth edges. */
   function renderThumb(layer: Layer | null): ImageData {
@@ -124,6 +135,14 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
     info.innerHTML = '<span class="sw"></span><small></small>';
     (info.firstElementChild as HTMLElement).style.background = colours[0];
     info.lastElementChild!.textContent = `${lashes.length} lash clusters · ${colours.length} colour${colours.length > 1 ? 's' : ''} · CAS: Accessories › Glasses (${line?.gender === 'male' ? 'masculine' : 'feminine'} frame, teen to elder)${line?.anchors ? '' : '. For the best fit in game, upload this Sim again: it was loaded before lashes learned to follow the face shape.'}`;
+    if (view.isPlaceholder) {
+      info.lastElementChild!.textContent = `${lashes.length} lash clusters · CAS: Accessories › Glasses, teen to elder`;
+      const pick = document.createElement('select');
+      pick.title = 'Which Sims these lashes are for';
+      pick.append(new Option('For feminine frame', 'female', false, frame === 'female'), new Option('For masculine frame', 'male', false, frame === 'male'));
+      pick.onchange = () => (frame = pick.value as typeof frame);
+      row1.append(pick);
+    }
     fields.append(row1, info);
     li.append(tick, thumbImg(r.thumb, 'Lashes thumbnail'), fields);
     return li;
@@ -198,9 +217,27 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
     return { width: d.width, height: d.height, rgba: d.data };
   }
 
+  /** `layerImage` at the chosen texture size. */
+  function sizedImage(layer: Layer) {
+    const img = layerImage(layer);
+    const hq = size.value === 'hq';
+    if (!hq) return img.width > STANDARD_W ? halve(img) : img;
+    if (img.width > STANDARD_W) return img;
+    const from = document.createElement('canvas');
+    Object.assign(from, { width: img.width, height: img.height });
+    from.getContext('2d')!.putImageData(new ImageData(img.rgba, img.width, img.height), 0, 0);
+    const to = Object.assign(document.createElement('canvas'), { width: img.width * 2, height: img.height * 2 });
+    const ctx = to.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(from, 0, 0, to.width, to.height);
+    const d = ctx.getImageData(0, 0, to.width, to.height);
+    return { width: d.width, height: d.height, rgba: d.data };
+  }
+
   $('exportAll').onclick = () => {
     say('');
-    $('expPractice').hidden = !view.isPlaceholder;
+    $('expHqNote').hidden = size.value !== 'hq';
+
     stack.flush();
     rows = stack.layers
       .filter(hasPaint)
@@ -210,6 +247,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
         return { layer, on: true, name: layer.name, slot, finish: finishesFor(slot)[0], thumb: renderThumb(layer) };
       });
     const lash = lashSource();
+    $('expPractice').hidden = !view.isPlaceholder || !rows.length; // lashes do fit
     lashRow = lash.line && lash.lashes.length ? { on: true, name: lashRow?.name ?? 'Lashes', thumb: renderThumb(null) } : null;
     render();
     dialog.showModal();
@@ -225,7 +263,7 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
       say('Packing your items…');
       const items: ExportItem[] = [];
       for (const r of chosen) {
-        const image = layerImage(r.layer);
+        const image = sizedImage(r.layer);
         items.push({
           name: r.name.trim() || r.layer.name,
           slot: r.slot,
@@ -238,7 +276,8 @@ export function setupExport(stack: LayerStack, view: HeadScene, sync: () => void
       }
       const resources: Resource[] = items.flatMap((i) => itemResources(i, who));
       if (withLashes && lashRow) {
-        const { line, lashes, rows: tiers } = lashSource();
+        const { lashes, rows: tiers } = lashSource();
+        const line = view.exportLashLine(frame);
         resources.push(...lashResources({ name: lashRow.name.trim() || 'Lashes', creator: who, line: line!, lashes, rows: tiers, thumbnail: await encodeThumbnail(lashRow.thumb) }));
       }
       const pkg = await writePackage(resources);

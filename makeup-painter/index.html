@@ -42,9 +42,28 @@
         <div class="view-chips" role="group" aria-label="Camera">
           <button data-view="face">Face</button>
           <button data-view="eyes">Eyes</button>
+          <button data-view="brows">Brows</button>
           <button data-view="lips">Lips</button>
         </div>
         <div id="cursor" aria-hidden="true"></div>
+
+        <!-- Move tool: what it picks up, and the size and angle of what it's holding -->
+        <div class="move-bar" id="moveBar" role="group" aria-label="Move tool" hidden>
+          <div class="move-top">
+            <div class="seg small" id="moveScope">
+              <button data-scope="piece" class="on" title="Just the piece you click, like one brow">One piece</button>
+              <button data-scope="layer" title="Everything on the selected layer">Whole layer</button>
+            </div>
+            <button class="mini-btn danger" id="moveDelete">Delete</button>
+            <button class="mini-btn" id="moveDone">Done</button>
+          </div>
+          <p id="moveNote" aria-live="polite"></p>
+          <div id="moveShape">
+            <div class="slider-row"><span>Size</span><input id="moveSize" class="cute-range" type="range" min="0.4" max="2" step="0.01" value="1" /><output id="moveSizeOut"></output></div>
+            <div class="slider-row"><span>Width</span><input id="moveWidth" class="cute-range" type="range" min="0.5" max="1.6" step="0.01" value="1" /><output id="moveWidthOut"></output></div>
+            <div class="slider-row"><span>Angle</span><input id="moveTurn" class="cute-range" type="range" min="-45" max="45" step="0.5" value="0" /><output id="moveTurnOut"></output></div>
+          </div>
+        </div>
 
         <!-- Bottom bar: the actions people reach for mid-stroke -->
         <div class="dock" role="toolbar" aria-label="Painting actions">
@@ -53,6 +72,7 @@
           <span class="dock-sep"></span>
           <button id="mirror" class="toggle" title="Mirror strokes left/right (M)"><span data-icon="mirror"></span><small>Mirror</small></button>
           <button id="erase" class="toggle" title="Eraser (E)"><span data-icon="eraser"></span><small>Eraser</small></button>
+          <button id="move" class="toggle" aria-pressed="false" title="Move, resize or turn something you've painted (V)"><span data-icon="move"></span><small>Move</small></button>
           <button id="turn" class="toggle" aria-pressed="false" title="Turn the head by dragging, instead of painting"><span data-icon="flip"></span><small>Turn</small></button>
           <span class="dock-sep"></span>
           <button id="clear" class="danger" title="Clear this layer"><span data-icon="trash"></span><small>Clear</small></button>
@@ -162,21 +182,32 @@
         <!-- Brush -->
         <section class="card" id="brushCard" data-sheet="brush">
           <h3>Brush</h3>
+          <div id="browBox" hidden>
+            <div class="slider-row" id="browGuideRow" title="Shows the Sim's own brows faintly, to trace or compare. They're never exported."><span>Guide</span><input id="browGuide" class="cute-range" type="range" min="0" max="1" step="0.05" value="0.25" /><output id="browGuideOut"></output></div>
+          </div>
           <div class="seg" id="tools">
+            <button data-tool="strand" data-layers="brows" title="Draw one hair at a time, root to tip"><span data-icon="strand"></span>One hair</button>
             <button data-tool="brush" title="Paint colour"><span data-icon="brush"></span>Brush</button>
             <button data-tool="blend" title="Soften and spread paint that's already there"><span data-icon="blend"></span>Blend</button>
-            <button data-tool="freckles" title="Spray freckle dots"><span data-icon="freckles"></span>Freckles</button>
-            <button data-tool="mark" title="Place one beauty mark per click"><span data-icon="moles"></span>Mark</button>
+            <button data-tool="freckles" data-layers="not-brows" title="Spray freckle dots"><span data-icon="freckles"></span>Freckles</button>
+            <button data-tool="mark" data-layers="not-brows" title="Place one beauty mark per click"><span data-icon="moles"></span>Mark</button>
           </div>
           <div class="brush-preview"><canvas id="brushPreview" width="232" height="64"></canvas></div>
-          <div class="slider-row"><span>Size</span><input id="size" class="cute-range" type="range" min="1" max="50" step="1" value="18" /><output id="sizeOut"></output></div>
+          <div class="slider-row"><span>Size</span><input id="size" class="cute-range" type="range" min="0.5" max="50" step="0.5" value="18" /><output id="sizeOut"></output></div>
           <div class="slider-row"><span>Strength</span><input id="flow" class="cute-range" type="range" min="0.01" max="1" step="0.01" value="0.35" /><output id="flowOut"></output></div>
           <div class="slider-row" data-for="blend"><span>Diffuse</span><input id="diffuse" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.5" /><output id="diffuseOut"></output></div>
           <div class="slider-row" data-for="brush"><span>Softness</span><input id="softness" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.7" /><output id="softnessOut"></output></div>
           <div class="slider-row" data-for="freckles"><span>Amount</span><input id="density" class="cute-range" type="range" min="1" max="30" value="6" /><output id="densityOut"></output></div>
           <div class="slider-row" data-for="freckles"><span>Dot size</span><input id="dotSize" class="cute-range" type="range" min="0.6" max="10" step="0.1" value="2.5" /><output id="dotSizeOut"></output></div>
           <div class="slider-row" data-for="freckles"><span>Variety</span><input id="variation" class="cute-range" type="range" min="0" max="1" step="0.01" value="0.6" /><output id="variationOut"></output></div>
-          <div class="slider-row" data-for="brush blend freckles" title="Steadies your stroke: the brush trails the pointer slightly"><span>Smoothing</span><input id="smoothing" class="cute-range" type="range" min="0" max="1" step="0.01" value="0" /><output id="smoothingOut"></output></div>
+          <div class="slider-row" data-for="brush blend freckles strand" title="Steadies your stroke: the brush trails the pointer slightly"><span>Smoothing</span><input id="smoothing" class="cute-range" type="range" min="0" max="1" step="0.01" value="0" /><output id="smoothingOut"></output></div>
+          <div class="detail-row">
+            <span>Detail</span>
+            <div class="seg small" id="detail">
+              <button data-detail="1" title="Paint at the game's own texture size">Standard</button>
+              <button data-detail="2" title="Paint at twice the size: finer lines, more memory">Fine</button>
+            </div>
+          </div>
         </section>
 
         <!-- Skin preview + advanced mode -->
@@ -263,8 +294,15 @@
     <dialog class="help ripper exporter" id="exportDialog">
       <h2>Export to The Sims 4</h2>
       <p class="hint">Each layer becomes its own item in Create-a-Sim. Pick which ones to include, name them and choose where they show up in game.</p>
-      <p class="warn" id="expPractice" hidden><b>These were painted on the practice head, so they won't line up on a Sim in game.</b> For makeup you can wear, load your Sim first (Load Sim, at the top), then paint.</p>
+      <p class="warn" id="expPractice" hidden><b>Makeup and brows painted on the practice head won't line up on a Sim in game.</b> For ones you can wear, load your Sim first (Load Sim, at the top), then paint. Lashes do fit.</p>
       <label class="exp-creator">Creator name <input id="expCreator" maxlength="32" placeholder="YourName" autocomplete="off" /></label>
+      <label class="exp-creator">Texture size
+        <select id="expSize">
+          <option value="standard">Standard, 1024 × 2048 (works for everyone)</option>
+          <option value="hq">HQ, 2048 × 4096 (for games with an HQ mod)</option>
+        </select>
+      </label>
+      <p class="hint" id="expHqNote" hidden>Only choose HQ if your game has an HQ mod installed. Without one, the game shrinks the texture itself and it can look softer than Standard.</p>
       <ul class="exp-list" id="expList"></ul>
       <p class="exp-empty hint" id="expEmpty" hidden>Nothing painted yet: paint a layer first, then come back here.</p>
       <details class="exp-help">
@@ -274,6 +312,7 @@
           <li>In game: Options → Game Options → Other → tick <b>Enable Custom Content and Mods</b>, then restart.</li>
           <li>Find your items in Create-a-Sim under the slot shown here (makeup items under Makeup, details under Skin Details). Ages teen to elder, all genders.</li>
         </ol>
+        <p class="hint">Looks blurry in game? In Options → Game Options → Graphics, set <b>Sims</b> to the highest quality and tick <b>Uncompressed Sim Textures</b>, then restart.</p>
         <p class="hint">Each export gets new ids, so exporting again adds new items instead of replacing the old ones: delete old packages you don't want.</p>
       </details>
       <p class="rip-progress" id="expProgress" aria-live="polite"></p>

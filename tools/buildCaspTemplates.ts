@@ -15,6 +15,8 @@ const SLOTS: { id: string; label: string; layers: string[]; ref: string }[] = [
   { id: 'eyeliner', label: 'Eyeliner', layers: ['eyeliner'], ref: 'yfMakeupEyeliner_CatEye' },
   { id: 'blush', label: 'Blush', layers: ['blush'], ref: 'yfMakeupBlush_Pink' },
   { id: 'facepaint', label: 'Face paint', layers: ['facepaint'], ref: 'yuMakeupFacepaint_Happy' },
+  // Hand-made until this script is next run: written without the game to hand, from the makeup slots plus browSurvey's findings.
+  { id: 'brows', label: 'Eyebrows', layers: ['brows'], ref: 'yfMakeupEyebrow' },
   { id: 'freckles', label: 'Freckles', layers: ['freckles'], ref: 'yuSkinDetail_FrecklesFace' },
   { id: 'moleLeftLip', label: 'Mole: left lip', layers: ['moles'], ref: 'yuSkinDetail_MoleLtLip' },
   { id: 'moleRightLip', label: 'Mole: right lip', layers: ['moles'], ref: 'yuSkinDetail_MoleRtLip' },
@@ -37,7 +39,7 @@ for (const f of g.all(T.CASP)) {
   if (found.size === SLOTS.length) break;
   let c; try { c = readCasp(await f.pkg.read(f.entry)); } catch { continue; }
   if (c.version !== 46) continue;
-  for (const s of SLOTS) if (!found.has(s.id) && c.name.startsWith(s.ref)) found.set(s.id, c);
+  for (const s of SLOTS) if (!found.has(s.id) && (s.id === 'brows' ? c.bodyType === 34 && c.species === 1 : c.name.startsWith(s.ref))) found.set(s.id, c);
 }
 // Tag names come from the game's tag list in the combined tuning.
 const tuning = g.all(0x62e94d38)[0];

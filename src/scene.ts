@@ -5,8 +5,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import type { LayerStack } from './layers';
-import { buildDefaultHead, drawBrows } from './defaultHead';
+import type { Layer, LayerStack } from './layers';
+import { buildDefaultHead, EYE_RADIUS, type DefaultHead } from './defaultHead';
 
 /** Render layer for on-screen helpers (previews, highlights): shown live, left out of snapshots. */
 export const HELPER_LAYER = 1;
@@ -46,6 +46,7 @@ export class HeadScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // 3x phones: same look, half the work
     container.appendChild(this.renderer.domElement);
+    stack.uploadArea = (l, r) => this.uploadArea(l, r);
 
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
     this.camera.position.set(0, 0.1, 4.2);
@@ -74,6 +75,52 @@ export class HeadScene {
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
+  }
+
+  /** Update just one rectangle of a layer's texture on the GPU. */
+  private uploadArea(l: Layer, r: { x: number; y: number; w: number; h: number }): boolean {
+    const props = this.renderer.properties.get(l.texture) as { __webglTexture?: WebGLTexture; __version?: number };
+    // Not on the GPU yet, or a full update is already due.
+    if (!props.__webglTexture || props.__version !== l.texture.version) return false;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const state = this.renderer.state as unknown as { bindTexture(t: number, x: WebGLTexture): void; pixelStorei(k: number, v: number | boolean): void; activeTexture(): void };
+    state.activeTexture();
+    state.bindTexture(gl.TEXTURE_2D, props.__webglTexture);
+    state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, l.texture.flipY);
+    state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, l.texture.flipY ? l.canvas.height - r.y - r.h : r.y, gl.RGBA, gl.UNSIGNED_BYTE, l.ctx.getImageData(r.x, r.y, r.w, r.h));
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return true;
+  }
+
+  /** The Sim's left eye in the scene (its middle and half its width), or null if unknown. */
+  eyeSpot(): { x: number; y: number; r: number } | null {
+    if (!this.root) return null;
+    this.root.updateMatrixWorld(true);
+    if (this.isPlaceholder) {
+      const eye = this.root.getObjectByName('Left eye');
+      if (!eye) return null;
+      const p = eye.getWorldPosition(new THREE.Vector3());
+      return { x: p.x, y: p.y, r: EYE_RADIUS * eye.getWorldScale(new THREE.Vector3()).x };
+    }
+    const pts = this.lashLine?.left.map((q) => this.root!.localToWorld(new THREE.Vector3(...q.p)));
+    if (!pts?.length) return null;
+    const box = new THREE.Box3().setFromPoints(pts);
+    const r = (box.max.x - box.min.x) / 2;
+    // The lash line runs over the top of the eye, so the middle is a bit below it.
+    return { x: Math.abs(box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 - r * 0.25, r };
+  }
+
+  /** Close-up on both brows. */
+  focusBrows(): void {
+    const eye = this.eyeSpot();
+    if (!eye) return this.focus('eyes');
+    // On a phone, buttons sit over both edges of the view: leave room beside the brows.
+    const wide = (eye.x + eye.r * 2) * 2 * (this.container.clientWidth < 500 ? 1.5 : 1);
+    const seen = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect) / this.camera.zoom;
+    this.flyTo(new THREE.Vector3(0, eye.y + eye.r * 1.1, 0.75), Math.max(0.9, wide / seen));
   }
 
   private readonly fill = new THREE.HemisphereLight('#ffffff', '#c4c4c4', 1);
@@ -204,12 +251,17 @@ export class HeadScene {
   isPlaceholder = true;
 
   setPlaceholder(): void {
-    const head = buildDefaultHead();
-    const brows = drawBrows(head); // before setModel scales it
-    this.setModel(head, true);
-    this.stack.setBrows(brows);
+    this.builtIn = buildDefaultHead();
+    this.setModel(this.builtIn.object, true);
     this.isPlaceholder = true;
+    this.lashLine = this.builtIn.lashLine('female');
     this.useTint(true);
+  }
+  private builtIn: DefaultHead | null = null;
+
+  /** Lash lines for exporting: the loaded Sim's own, or the chosen frame's for the built-in head. */
+  exportLashLine(frame: 'female' | 'male'): LashLine | null {
+    return this.isPlaceholder && this.builtIn ? this.builtIn.lashLine(frame) : this.lashLine;
   }
 
   /** The built-in head's lips and lash line are vertex colours; other heads bring a skin image. */
@@ -228,7 +280,7 @@ export class HeadScene {
   get model(): THREE.Object3D | null {
     return this.root;
   }
-  /** Upper lash lines of an uploaded Sim ("<name>_lashline.json"), else null. */
+  /** Lash lines of the built-in head or an uploaded Sim ("<name>_lashline.json"); null for other meshes. */
   lashLine: LashLine | null = null;
   private flipped = false;
 
@@ -245,7 +297,7 @@ export class HeadScene {
         if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
         if (o.userData.ownLook) return; // the built-in head's eyes
         // A search tree over the triangles: finding what's under the brush is far quicker, which phones need.
-        o.geometry.boundsTree = new MeshBVH(o.geometry, { indirect: true });
+        o.geometry.boundsTree ??= new MeshBVH(o.geometry, { indirect: true });
         o.raycast = acceleratedRaycast;
         o.material = this.material;
         o.frustumCulled = false; // skinned SimRipper meshes can have stale bounds

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CompositionMethod } from './blendModes';
 import type { Img } from './ripper/textures';
-import { DEFAULT_SKIN, LAYER_DEFS, TEX_H, TEX_W, type LayerDef, type LayerId } from './config';
+import { DEFAULT_SKIN, LAYER_DEFS, setDetail, TEX_H, TEX_W, type LayerDef, type LayerId } from './config';
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -40,15 +40,19 @@ export interface Layer extends LayerDef {
   dirty: Rect | null;
 }
 
-/** The sheet painting goes into. */
-export const paintTarget = (l: Layer): SubLayer => l.subs[l.active];
+/** The sheet painting goes into, made full size the first time it's needed. */
+export function paintTarget(l: Layer): SubLayer {
+  const sub = l.subs[l.active];
+  if (sub.canvas.width !== TEX_W) Object.assign(sub.canvas, { width: TEX_W, height: TEX_H });
+  return sub;
+}
+const isBlank = (c: HTMLCanvasElement) => c.width === 1;
 
 export function newSub(): SubLayer {
   const [canvas, ctx] = makeCanvas();
   return { canvas, ctx, visible: true, opacity: 1 };
 }
 
-const FULL: Rect = { x: 0, y: 0, w: TEX_W, h: TEX_H };
 const union = (a: Rect | null, b: Rect): Rect => {
   if (!a) return { ...b };
   const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
@@ -57,8 +61,9 @@ const union = (a: Rect | null, b: Rect): Rect => {
 
 function makeCanvas(): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
-  canvas.width = TEX_W;
-  canvas.height = TEX_H;
+  // One pixel until something is painted: a full Fine sheet is 32 MB, and most
+  // of the categories in a look stay empty. See paintTarget and flush.
+  canvas.width = canvas.height = 1;
   // willReadFrequently keeps the canvas in CPU memory: the Blend tool and undo
   // read pixels back constantly, which is very slow from a GPU canvas.
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -98,6 +103,8 @@ export class LayerStack {
   /** The uploaded Sim's eyebrows: shown at the game's eyebrow sort layer, not paintable. */
   browsTexture: THREE.Texture = rawTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1));
   hasBrows = false;
+  /** How strongly those show: faint as a tracing guide, or 0 once your own brows replace them. */
+  browsShown = 1;
 
   /** Hide tried-on CC for a moment (export thumbnails show only your work). */
   previewsOff = false;
@@ -134,7 +141,30 @@ export class LayerStack {
       this.setPreview(layer, null);
       this.onPreviewDropped?.(layer);
     }
-    for (const l of layer ? [layer] : this.layers) l.dirty = union(l.dirty, rect ?? FULL);
+    for (const l of layer ? [layer] : this.layers) l.dirty = union(l.dirty, rect ?? { x: 0, y: 0, w: TEX_W, h: TEX_H });
+  }
+
+  /**
+   * Sends one changed area to the GPU; returns false if it can't (then the
+   * whole texture is sent). Set by the 3D view. WHY: a Fine sheet is 32 MB, far
+   * too much to send again for every frame of a brush stroke.
+   */
+  uploadArea: ((l: Layer, r: Rect) => boolean) | null = null;
+
+  /** Change the painting detail (1 = standard, 2 = Fine), keeping what's painted. Undo history must be cleared. */
+  resize(scale: 1 | 2): void {
+    setDetail(scale);
+    for (const l of this.layers) {
+      for (const s of l.subs) {
+        if (isBlank(s.canvas)) continue;
+        const old = Object.assign(document.createElement('canvas'), { width: s.canvas.width, height: s.canvas.height });
+        old.getContext('2d')!.drawImage(s.canvas, 0, 0);
+        Object.assign(s.canvas, { width: TEX_W, height: TEX_H });
+        s.ctx.imageSmoothingQuality = 'high';
+        s.ctx.drawImage(old, 0, 0, TEX_W, TEX_H);
+      }
+      l.dirty = { x: 0, y: 0, w: TEX_W, h: TEX_H };
+    }
   }
 
   /**
@@ -148,17 +178,22 @@ export class LayerStack {
       const r = l.dirty;
       if (!r) continue;
       l.dirty = null;
+      if (l.canvas.width !== TEX_W) {
+        if (l.subs.every((s) => isBlank(s.canvas))) continue;
+        Object.assign(l.canvas, { width: TEX_W, height: TEX_H });
+        l.texture.dispose(); // GPU textures can't change size in place
+      }
       const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
       const w = Math.min(TEX_W, Math.ceil(r.x + r.w)) - x, h = Math.min(TEX_H, Math.ceil(r.y + r.h)) - y;
       if (w <= 0 || h <= 0) continue;
       l.ctx.clearRect(x, y, w, h);
       for (const s of l.subs) {
-        if (!s.visible || s.opacity <= 0) continue;
+        if (!s.visible || s.opacity <= 0 || isBlank(s.canvas)) continue;
         l.ctx.globalAlpha = s.opacity;
         l.ctx.drawImage(s.canvas, x, y, w, h, x, y, w, h);
       }
       l.ctx.globalAlpha = 1;
-      l.texture.needsUpdate = true;
+      if (!this.uploadArea?.(l, { x, y, w, h })) l.texture.needsUpdate = true;
     }
   }
 

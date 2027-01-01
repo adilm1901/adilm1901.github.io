@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import { beautyMark, blendDab, DirtyRect, scatter, stamp, type BrushSettings } from './brush';
-import { TEX_H, TEX_W } from './config';
+import { TEX_H, TEX_SCALE, TEX_W } from './config';
+import { drawStrand, type Px } from './hair';
 import type { History } from './history';
 import { paintTarget, type Layer, type LayerStack } from './layers';
 import type { HeadScene } from './scene';
-
-type Px = { x: number; y: number };
 
 /**
  * Three's raycaster also hits hidden meshes, so skip any hit whose object (or
@@ -23,7 +22,7 @@ function firstVisible(hits: THREE.Intersection[]): THREE.Intersection | undefine
  * Freckles space dabs much wider so dot density per area stays roughly
  * constant instead of piling up wherever the stroke overlaps itself.
  */
-const SPACING = { brush: 0.2, freckles: 0.8, mark: 1, blend: 0.25 } as const;
+const SPACING = { brush: 0.2, freckles: 0.8, mark: 1, blend: 0.25, strand: 0 } as const;
 /**
  * If two consecutive hits are further apart than this (in radii) in texture
  * space, we assume the brush crossed a UV seam and don't draw a connecting line
@@ -76,6 +75,8 @@ export class Painter {
   private readonly rect = new DirtyRect();
   /** Last stamped pixel per stroke "side", so main and mirror strokes interpolate independently. */
   private last: { main: Px | null; mirror: Px | null } = { main: null, mirror: null };
+  /** "One hair": the path so far on each side, and the area it covered when last drawn. */
+  private strand: { main: Px[]; mirror: Px[] } = { main: [], mirror: [] };
   /** Beauty marks place one mark per click, not a trail. */
   private placedMark = false;
 
@@ -107,6 +108,7 @@ export class Painter {
     (e.target as Element).setPointerCapture(e.pointerId);
     this.rect.reset();
     this.last = { main: null, mirror: null };
+    this.strand = { main: [], mirror: [] };
     this.placedMark = false;
     this.history.begin(this.activeLayer);
     this.smooth = { x: e.clientX, y: e.clientY };
@@ -154,7 +156,7 @@ export class Painter {
 
     // Pen pressure scales size; mouse reports a constant 0.5, so ignore it.
     const pressure = e.pointerType === 'pen' ? Math.max(e.pressure, 0.1) : 1;
-    const radius = this.brush.size * pressure;
+    const radius = this.brush.size * pressure * TEX_SCALE;
 
     this.strokeTo('main', hit.uv, radius);
     if (this.mirror) {
@@ -206,8 +208,22 @@ export class Painter {
     return { x: uv.x * TEX_W, y: v * TEX_H };
   }
 
+  /** "One hair": redraw the whole hair each time, so its taper always runs from root to tip. */
+  private strandTo(side: 'main' | 'mirror', ctx: CanvasRenderingContext2D, to: Px, radius: number): void {
+    const path = this.strand[side];
+    const last = path.at(-1);
+    if (last && Math.hypot(to.x - last.x, to.y - last.y) < 1) return;
+    if (last && Math.hypot(to.x - last.x, to.y - last.y) > 120 * TEX_SCALE) return; // crossed a cut in the layout
+    path.push(to);
+    this.rect.add(to.x, to.y, radius + 3);
+    this.history.restore(this.rect.clamp(TEX_W, TEX_H));
+    for (const p of [this.strand.main, this.strand.mirror]) drawStrand(ctx, p, radius * 2, this.brush.color, Math.min(1, this.brush.flow + 0.3));
+  }
+
   private strokeTo(side: 'main' | 'mirror', uv: THREE.Vector2, radius: number): void {
     const to = this.uvToPx(uv);
+    const hair = this.brush.erase ? null : this.brush.tool;
+    if (hair === 'strand') return this.strandTo(side, paintTarget(this.activeLayer).ctx, to, radius);
     const from = this.last[side];
     const ctx = paintTarget(this.activeLayer).ctx;
 
@@ -236,7 +252,7 @@ export class Painter {
   }
 
   private dab(ctx: CanvasRenderingContext2D, p: Px, radius: number): void {
-    const b = this.brush;
+    const b = { ...this.brush, dotSize: this.brush.dotSize * TEX_SCALE };
     // The eraser always behaves like a plain soft brush, whatever tool is selected.
     if (b.tool === 'freckles' && !b.erase) return scatter(ctx, p.x, p.y, radius, b, this.rect);
     if (b.tool === 'mark' && !b.erase) return beautyMark(ctx, p.x, p.y, radius, b, this.rect);
@@ -270,9 +286,18 @@ export class Painter {
     const a = this.hitAt(clientX, clientY);
     const b = this.hitAt(clientX + 6, clientY);
     if (!a?.uv || this.onEyeball(a.uv)) return null; // no brush ring over the eyes either
+    const size = this.brush.size * TEX_SCALE;
     if (!b?.uv) return this.brush.size; // at the silhouette edge: rough fallback
     const texels = Math.hypot((b.uv.x - a.uv.x) * TEX_W, (b.uv.y - a.uv.y) * TEX_H) / 6;
-    return texels > 1e-4 ? Math.min(400, this.brush.size / texels) : null;
+    return texels > 1e-4 ? Math.min(400, size / texels) : null;
+  }
+
+  /** The sheet pixel under a screen position and its mirror image (for the Move tool). */
+  pick(clientX: number, clientY: number): { main: Px; mirror: Px | null } | null {
+    const hit = this.hitAt(clientX, clientY);
+    if (!hit?.uv) return null;
+    const uv = this.mirrorUV(hit);
+    return { main: this.uvToPx(hit.uv), mirror: uv && this.uvToPx(uv) };
   }
 
   /** Clear the active layer as one undoable step. */

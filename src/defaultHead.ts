@@ -8,17 +8,86 @@
  * (see HeadScene.isPlaceholder and the note in the Export dialog).
  */
 import * as THREE from 'three';
+import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import data from './data/head.json';
-import { TEX_H, TEX_W } from './config';
+import { defaultLashLine, type Frame, type LidEdges } from './lashes/defaultLids';
+import type { LashLine } from './ripper/lashLine';
 
 const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+
+/** Of the built-in head, before it's scaled to fit the view. */
+export const EYE_RADIUS = data.eye.radius;
 
 /** Meshes with this in `userData` keep their own material and can't be painted. */
 export const OWN_LOOK = { ownLook: true };
 
-export function buildDefaultHead(): THREE.Group {
+/** Width of an eye between its corners on the game's default head, metres: sets our head's real size, so lashes are to scale. */
+const EYE_WIDTH = 0.0351;
+
+export interface DefaultHead {
+  object: THREE.Object3D;
+  /** Lash lines for a feminine or masculine Sim (the head looks the same). */
+  lashLine: (frame: Frame) => LashLine;
+}
+
+export function buildDefaultHead(): DefaultHead {
+  const { group, lids } = buildGroup();
+  const xs = lids.upper.map((p) => p[0]);
+  const size = EYE_WIDTH / (Math.max(...xs) - Math.min(...xs));
+  group.scale.setScalar(size);
+  const object = new THREE.Group();
+  object.add(group);
+  object.updateMatrixWorld(true);
+  const scaled = (line: LidEdges['upper']) => line.map((p) => p.map((v) => v * size) as [number, number, number]);
+  // Measured now, while the head is at its real size: the view rescales it later.
+  const skin = group.children[0] as THREE.Mesh;
+  const edges = frontEdges({ upper: scaled(lids.upper), lower: scaled(lids.lower) }, skin);
+  const lines = { female: defaultLashLine('female', edges, skin), male: defaultLashLine('male', edges, skin) };
+  return { object, lashLine: (frame) => lines[frame] };
+}
+
+/**
+ * Move the lid edges from the rim of the eye opening, which sits back against
+ * the eyeball, to the front of the lid, where lashes grow. Seen from the front,
+ * that's the first skin you meet going from the eye towards the lid.
+ */
+function frontEdges(rim: LidEdges, skin: THREE.Mesh): LidEdges {
+  type P = [number, number, number];
+  const ray = new THREE.Raycaster();
+  const STEP = 0.0001, LOOK = 0.0025;
+  const heightAt = (line: P[], x: number) => line.reduce((a, b) => (Math.abs(b[0] - x) < Math.abs(a[0] - x) ? b : a))[1];
+  const front = (line: P[], facing: P[], dir: 1 | -1): P[] => {
+    const pts = line.map((p, i): P => {
+      if (!i || i === line.length - 1) return p; // corners
+      const gap = Math.abs(p[1] - heightAt(facing, p[0]));
+      const back = Math.min(LOOK, gap / 2);
+      let best: P | null = null;
+      for (let d = -back; d <= LOOK; d += STEP) {
+        ray.set(new THREE.Vector3(p[0], p[1] + dir * d, p[2] + 0.05), new THREE.Vector3(0, 0, -1));
+        const hit = ray.intersectObject(skin, false)[0]?.point;
+        // Skin well behind the rim is the inside of the head, seen through the opening.
+        if (!hit || hit.z < p[2] - 0.001) continue;
+        // Still coming forwards steeply: that's the lid's underside. Once it levels off, this is the front.
+        if (best && hit.z - best[2] < STEP * 0.7) break;
+        best = [hit.x, hit.y, hit.z];
+      }
+      if (best) return [best[0], best[1], best[2] + 0.0002];
+      return p;
+    });
+    // Even out the scan's steps (ends kept).
+    let out = pts;
+    for (let k = 0; k < 2; k++) out = out.map((p, i) => (i && i < out.length - 1 ? (p.map((v, c) => (out[i - 1][c] + 2 * v + out[i + 1][c]) / 4) as P) : p));
+    return out;
+  };
+  return { upper: front(rim.upper, rim.lower, 1), lower: front(rim.lower, rim.upper, -1) };
+}
+
+function buildGroup(): { group: THREE.Group; lids: LidEdges } {
   const group = new THREE.Group();
-  const skin = new THREE.Mesh(skinGeometry());
+  const { geometry, lids } = skinGeometry();
+  geometry.boundsTree = new MeshBVH(geometry, { indirect: true });
+  const skin = new THREE.Mesh(geometry);
+  skin.raycast = acceleratedRaycast;
   skin.name = 'Head';
   group.add(skin);
   const [x, y, z] = data.eye.centre;
@@ -29,7 +98,7 @@ export function buildDefaultHead(): THREE.Group {
   inside.position.set(data.mouth[0], data.mouth[1], data.mouth[2] - 0.25);
   Object.assign(inside.userData, OWN_LOOK);
   group.add(inside);
-  return group;
+  return { group, lids };
 }
 
 /** A mesh of four-sided faces. `weld` maps points split along the texture cut back to one point on the skin. */
@@ -110,7 +179,51 @@ function subdivide({ quads, weld, data }: Cage): Cage {
   return out;
 }
 
-function skinGeometry(): THREE.BufferGeometry {
+/**
+ * The edges of the left eyelids: the rim of the eye opening, split at its
+ * innermost and outermost points.
+ */
+function lidEdges(head: Cage): LidEdges {
+  const [cx, cy, cz] = data.eye.centre;
+  const at = (v: number) => head.data[v].slice(0, 3) as [number, number, number];
+  // Rim = edges that belong to one face only.
+  const count = new Map<string, [number, number]>();
+  for (let i = 0; i < head.quads.length; i += 4)
+    for (let k = 0; k < 4; k++) {
+      const a = head.weld[head.quads[i + k]], b = head.weld[head.quads[i + ((k + 1) % 4)]];
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      if (count.has(key)) count.delete(key);
+      else count.set(key, [a, b]);
+    }
+  const next = new Map<number, number[]>();
+  for (const [a, b] of count.values()) {
+    const p = at(a);
+    if (Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz) > data.eye.radius * 1.9) continue;
+    next.set(a, [...(next.get(a) ?? []), b]);
+    next.set(b, [...(next.get(b) ?? []), a]);
+  }
+  const loop = [[...next.keys()][0]];
+  for (let prev = -1; ; ) {
+    const here = loop[loop.length - 1];
+    const on = next.get(here)!.find((v) => v !== prev);
+    if (on === undefined || on === loop[0]) break;
+    prev = here;
+    loop.push(on);
+  }
+  const pts = loop.map(at);
+  const pick = (better: (a: number, b: number) => boolean) => pts.reduce((best, p, i) => (better(p[0], pts[best][0]) ? i : best), 0);
+  const inner = pick((a, b) => a < b), outer = pick((a, b) => a > b);
+  const walk = (from: number, to: number) => {
+    const out = [pts[from]];
+    for (let i = from; i !== to; ) out.push(pts[(i = (i + 1) % pts.length)]);
+    return out;
+  };
+  const one = walk(inner, outer), two = walk(outer, inner).reverse();
+  const height = (l: number[][]) => l.reduce((t, p) => t + p[1], 0) / l.length;
+  return height(one) > height(two) ? { upper: one, lower: two } : { upper: two, lower: one };
+}
+
+function skinGeometry(): { geometry: THREE.BufferGeometry; lids: LidEdges } {
   const pos = new Uint16Array(bytes(data.pos));
   const uv = new Uint16Array(bytes(data.uv));
   const weld = [...new Uint16Array(bytes(data.weld))];
@@ -150,7 +263,7 @@ function skinGeometry(): THREE.BufferGeometry {
   fine.weld.forEach((w, v) => [0, 1, 2].forEach((c) => (sum[w * 3 + c] += N.getComponent(v, c))));
   fine.weld.forEach((w, v) => N.setXYZ(v, sum[w * 3], sum[w * 3 + 1], sum[w * 3 + 2]));
   g.normalizeNormals();
-  return g;
+  return { geometry: g, lids: lidEdges(fine) };
 }
 
 /** An eye with its iris drawn in vertex colours. It has no UVs, so the brush skips it. */
@@ -182,51 +295,4 @@ function eyeball(x: number, y: number, z: number, side: number): THREE.Mesh {
   eye.name = side > 0 ? 'Left eye' : 'Right eye';
   Object.assign(eye.userData, OWN_LOOK);
   return eye;
-}
-
-/** Soft eyebrows, drawn hair by hair in the head's own layout. */
-export function drawBrows(head: THREE.Object3D): HTMLCanvasElement {
-  const canvas = Object.assign(document.createElement('canvas'), { width: TEX_W, height: TEX_H });
-  const ctx = canvas.getContext('2d')!;
-  const skin = head.children[0] as THREE.Mesh;
-  const [ex, ey] = data.eye.centre;
-  const r = data.eye.radius;
-  const ray = new THREE.Raycaster();
-  /** Where a spot on the front of the face sits on the canvas. */
-  const at = (x: number, y: number): [number, number] | null => {
-    ray.set(new THREE.Vector3(x, y, 10), new THREE.Vector3(0, 0, -1));
-    const uv = ray.intersectObject(skin, false)[0]?.uv;
-    return uv ? [uv.x * TEX_W, (1 - uv.y) * TEX_H] : null;
-  };
-  // Fixed "random" numbers, so the brows look the same on every visit.
-  let seed = 7;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  skin.updateMatrixWorld(true);
-  ctx.lineCap = 'round';
-  const HAIRS = 300;
-  for (let i = 0; i < HAIRS; i++) {
-    const t = (i + rand()) / HAIRS; // 0 = by the nose, 1 = tail
-    const x = ex + r * (-1.02 + 2.35 * t);
-    const arch = r * (1.36 + 0.42 * Math.sin(Math.min(1, t / 0.68) * Math.PI * 0.5) - (t > 0.68 ? ((t - 0.68) / 0.32) ** 1.5 * 0.42 : 0));
-    const thick = r * 0.3 * (t < 0.12 ? 0.65 + 2.9 * t : t < 0.5 ? 1 : 1 - (t - 0.5) * 1.65);
-    const y = ey + arch + (rand() - 0.5) * thick;
-    const lean = 0.35 + t * 1.15; // upright by the nose, lying flat towards the tail
-    const len = r * 0.26 * (1 - 0.35 * t);
-    for (const side of [1, -1]) {
-      const a = at(side * x, y);
-      const b = at(side * (x + Math.sin(lean) * len), y + Math.cos(lean) * len * (t > 0.6 ? 0.1 : 0.7));
-      if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) > 60) continue;
-      ctx.strokeStyle = `rgba(58, 46, 42, ${0.16 + 0.2 * rand()})`;
-      ctx.lineWidth = 1.1 + rand() * 0.9;
-      ctx.beginPath();
-      ctx.moveTo(...a);
-      ctx.lineTo(...b);
-      ctx.stroke();
-      // A faint wide pass between the hairs, like the skin's shadow under them.
-      ctx.strokeStyle = 'rgba(58, 46, 42, 0.04)';
-      ctx.lineWidth = 7;
-      ctx.stroke();
-    }
-  }
-  return canvas;
 }

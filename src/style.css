@@ -401,7 +401,7 @@ dialog.exporter { width: min(600px, 94vw); }
 .lash-row .mini-btn svg { width: 13px; height: 13px; }
 .lash-card .slider-row output { white-space: nowrap; min-width: 48px; }
 /* Eraser and Clear are for paint; undo, redo and Mirror work on lashes too. */
-body.lash-mode #erase, body.lash-mode #clear { display: none; }
+body.lash-mode #erase, body.lash-mode #clear, body.lash-mode #move { display: none; }
 
 /* Try on installed CC */
 .cc-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -414,6 +414,19 @@ body.lash-mode #erase, body.lash-mode #clear { display: none; }
 .cc-swatches { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .cc-swatches button { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(37, 46, 58, 0.2); cursor: pointer; padding: 0; }
 .cc-swatches button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+
+/* ---------- Brow tools, detail and the Move bar ---------- */
+/* Brow mode: its tools come straight after the layer card. */
+.brow-mode #layerCard { order: -2; }
+.brow-mode #brushCard { order: -1; }
+#browBox { padding-bottom: 6px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.detail-row { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 700; }
+.move-bar { position: absolute; z-index: 5; left: 50%; bottom: 104px; transform: translateX(-50%); width: min(380px, calc(100% - 24px)); padding: 10px 14px; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
+.move-top { display: flex; align-items: center; gap: 6px; }
+.move-top .seg { margin-right: auto; }
+.move-top button { white-space: nowrap; }
+.move-bar p { margin: 8px 0 4px; font-size: 13px; color: var(--ink-soft); }
+.moving #viewport canvas { cursor: grab; }
 
 /* ---------- Touch ---------- */
 button, .cute-range, .hue-range, label { -webkit-tap-highlight-color: transparent; }
@@ -451,6 +464,10 @@ button, .cute-range, .hue-range, label { -webkit-tap-highlight-color: transparen
   .dock-sep { display: none; }
   .controls-hint { display: block; bottom: 8px; left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 0.88); transition: opacity 0.3s; }
   .hint-seen .controls-hint { opacity: 0; }
+
+  .move-bar { bottom: 8px; padding: 8px 12px; }
+  .move-bar .slider-row { margin: 0; }
+  .moving .controls-hint { display: none; }
 
   .rail { flex-direction: row; gap: 2px; padding: 6px 8px 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: 0 -4px 18px rgba(37, 46, 58, 0.07); position: relative; }
   .rail::-webkit-scrollbar { display: none; }
@@ -502,6 +519,13 @@ button, .cute-range, .hue-range, label { -webkit-tap-highlight-color: transparen
   dialog.help { width: calc(100vw - 20px); max-width: none; max-height: calc(100dvh - 24px); padding: 18px; overflow-y: auto; }
   .exp-list { max-height: none; }
   .rip-actions { flex-wrap: wrap; }
+}
+
+/* Short phones: seven dock buttons only fit without their labels */
+@media (max-width: 760px) and (max-height: 740px) {
+  .dock button { height: 38px; }
+  .dock button small { display: none; }
+  .view-chips button { min-height: 36px; }
 }
 
 /* Phones on their side: head on the left, controls on the right */

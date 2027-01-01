@@ -19,6 +19,7 @@ export function layerFileName(layer: Layer): string {
 }
 
 export function hasPaint(layer: Layer): boolean {
+  if (layer.canvas.width === 1) return false; // never painted
   const d = layer.ctx.getImageData(0, 0, TEX_W, TEX_H).data;
   for (let i = 3; i < d.length; i += 16) if (d[i]) return true;
   return false;
